@@ -46,27 +46,142 @@ function resultsPage() {
 
 function submitPage() {
   return `
-    <section class="page-head"><div><div class="eyebrow">Participant portal</div><h1>Submit your count.</h1><p class="lede">Send in your party's observations and effort. You can start with a checklist link or enter records manually.</p></div><span class="pill"><span class="dot"></span> Submission preview</span></section>
-    <div class="subnav"><span class="current">1 · Party details</span><span>2 · Observations</span><span>3 · Effort</span><span>4 · Review</span></div>
+    <section class="page-head">
+      <div><div class="eyebrow">Participant portal</div><h1>Your count starts here.</h1>
+      <p class="lede">Sign in to continue a saved submission, or create an account to take part in the Cambridge Christmas Bird Count.</p></div>
+      <span class="pill"><span class="dot"></span> Participant access</span>
+    </section>
     <section class="grid">
-      <article class="card span-8">
-        <h2>Party details</h2>
-        <form id="submission-form">
-          <div class="form-grid">
-            <div class="field"><label for="leader">Party leader</label><input id="leader" name="leader" placeholder="Your name" required></div>
-            <div class="field"><label for="party">Party name or number</label><input id="party" name="party" placeholder="e.g. North Woods team"></div>
-            <div class="field"><label for="area">Count area</label><select id="area" name="area" required><option value="">Choose an area</option><option>North Woods</option><option>River Corridor</option><option>Village & Fields</option><option>Other / unassigned</option></select></div>
-            <div class="field"><label for="date">Observation date</label><input id="date" name="date" type="date" required></div>
-            <div class="field full"><label for="ebird">eBird checklist or Trip Report URL</label><input id="ebird" name="ebird" type="url" placeholder="https://ebird.org/..."><span class="helper">Paste a checklist or Trip Report link. Import support will be connected after the data model and secure backend are in place.</span></div>
-            <div class="field full"><label for="notes">Notes for the compiler (optional)</label><textarea id="notes" name="notes" placeholder="Unusual sightings, access notes, shared routes, or context..."></textarea></div>
-          </div>
-          <div class="actions"><button class="button" type="submit">Save draft preview</button><a class="button secondary" href="#/submit">Clear</a></div>
-          <p id="form-message" class="helper" role="status" aria-live="polite"></p>
+      <article class="card span-6">
+        <div class="eyebrow">Welcome back</div><h2 style="margin-top:7px">Sign in</h2>
+        <form id="signin-form" class="auth-form">
+          <div class="field"><label for="signin-email">Email address</label><input id="signin-email" name="email" type="email" autocomplete="email" required></div>
+          <div class="field"><label for="signin-password">Password</label><input id="signin-password" name="password" type="password" autocomplete="current-password" required></div>
+          <button class="button" type="submit">Sign in</button>
+          <p class="helper" id="signin-message" role="status" aria-live="polite"></p>
+        </form>
+        <form id="reset-form" class="auth-form reset-form">
+          <div class="field"><label for="reset-email">Forgot your password?</label><input id="reset-email" name="email" type="email" autocomplete="email" placeholder="Enter your account email" required></div>
+          <button class="text-button" type="submit">Email me a password reset link</button>
+          <p class="helper" id="reset-message" role="status" aria-live="polite"></p>
         </form>
       </article>
-      <aside class="card span-4"><div class="eyebrow">Before you submit</div><h2 style="margin-top:7px">A few helpful reminders</h2><ul class="empty-note" style="padding-left:18px;line-height:1.9"><li>Submit one report per party.</li><li>Keep count-day and count-week records separate.</li><li>Feeder totals should reflect the maximum present at one time.</li><li>Report effort for the party, not for each observer individually.</li></ul><div class="callout">This is an interface prototype. Drafts are not yet saved to a database or sent to a compiler.</div></aside>
-      <article class="card span-12"><h2>Next: observations and effort</h2><p class="empty-note">The next build step adds CSV import, manual species rows, checklist source tracking, transport effort, feeder watching, nocturnal effort, and weather.</p></article>
+      <article class="card span-6">
+        <div class="eyebrow">New to the count?</div><h2 style="margin-top:7px">Create an account</h2>
+        <form id="signup-form" class="auth-form">
+          <div class="field"><label for="signup-name">Your name</label><input id="signup-name" name="name" autocomplete="name" required></div>
+          <div class="field"><label for="signup-email">Email address</label><input id="signup-email" name="email" type="email" autocomplete="email" required></div>
+          <div class="field"><label for="signup-password">Create a password</label><input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="8" required><span class="helper">Use at least 8 characters.</span></div>
+          <button class="button" type="submit">Create account</button>
+          <p class="helper" id="signup-message" role="status" aria-live="polite"></p>
+        </form>
+      </article>
+      <article class="card span-12">
+        <div class="callout">Your account lets you save drafts and return later. Your observations are only visible to you and authorized count compilers; public results will show approved count data, not private account details.</div>
+      </article>
     </section>`;
+}
+
+function participantSignedIn(session) {
+  const email = session?.user?.email || "your account";
+  return `
+    <section class="page-head"><div><div class="eyebrow">Participant portal</div><h1>Welcome to the count.</h1><p class="lede">You're signed in as ${escapeHtml(email)}.</p></div><span class="pill"><span class="dot"></span> Signed in</span></section>
+    <section class="grid">
+      <article class="card span-8">
+        <h2>Your submissions</h2>
+        <p class="empty-note">Your participant account is connected. The next step is to connect the area selector, party details, observations, and effort form to your saved drafts.</p>
+        <div class="callout">You can safely sign out for now. No observations have been submitted.</div>
+      </article>
+      <article class="card span-4">
+        <div class="eyebrow">Account</div><h2 style="margin-top:7px">You're signed in</h2>
+        <p class="helper">${escapeHtml(email)}</p>
+        <button class="button secondary" id="signout-button" type="button">Sign out</button>
+        <p class="helper" id="signout-message" role="status" aria-live="polite"></p>
+      </article>
+    </section>`;
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+  })[character]);
+}
+
+let authListenerInstalled = false;
+
+async function setupParticipantPortal() {
+  if (!window.cbcSupabase) return;
+  const { data: { session } } = await window.cbcSupabase.auth.getSession();
+  if (session) {
+    app.innerHTML = participantSignedIn(session);
+    document.getElementById("signout-button")?.addEventListener("click", async () => {
+      const { error } = await window.cbcSupabase.auth.signOut();
+      const message = document.getElementById("signout-message");
+      if (error) message.textContent = error.message;
+      else setupParticipantPortal();
+    });
+  } else {
+    app.innerHTML = submitPage();
+    document.getElementById("signin-form")?.addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const message = document.getElementById("signin-message");
+      const values = new FormData(form);
+      message.textContent = "Signing in…";
+      const { error } = await window.cbcSupabase.auth.signInWithPassword({
+        email: values.get("email"),
+        password: values.get("password")
+      });
+      message.textContent = error ? error.message : "Signed in successfully.";
+      if (!error) setupParticipantPortal();
+    });
+    document.getElementById("signup-form")?.addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const message = document.getElementById("signup-message");
+      const values = new FormData(form);
+      message.textContent = "Creating your account…";
+      const { data, error } = await window.cbcSupabase.auth.signUp({
+        email: values.get("email"),
+        password: values.get("password"),
+        options: { data: { display_name: values.get("name").trim() } }
+      });
+      if (error) {
+        message.textContent = error.message;
+      } else if (data.session) {
+        message.textContent = "Account created. You're signed in.";
+        setupParticipantPortal();
+      } else {
+        message.textContent = "Account created. Check your email for a confirmation link, then return here to sign in.";
+      }
+    });
+    document.getElementById("reset-form")?.addEventListener("submit", async event => {
+      event.preventDefault();
+      const values = new FormData(event.currentTarget);
+      const message = document.getElementById("reset-message");
+      message.textContent = "Sending reset link…";
+      const { error } = await window.cbcSupabase.auth.resetPasswordForEmail(values.get("email"), {
+        redirectTo: window.location.origin + window.location.pathname + "#/submit"
+      });
+      message.textContent = error ? error.message : "If an account exists for that email, a password reset link has been sent.";
+    });
+  }
+  if (!authListenerInstalled) {
+    window.cbcSupabase.auth.onAuthStateChange((_event, session) => {
+      if ((location.hash.replace(/^#\\/?/, "") || "results") === "submit") {
+        if (session) {
+          app.innerHTML = participantSignedIn(session);
+          document.getElementById("signout-button")?.addEventListener("click", async () => {
+            await window.cbcSupabase.auth.signOut();
+            setupParticipantPortal();
+          });
+        } else {
+          setupParticipantPortal();
+        }
+      }
+    });
+    authListenerInstalled = true;
+  }
 }
 
 function adminPage() {
@@ -106,11 +221,7 @@ function render() {
   });
   nav.classList.remove("open");
   menuToggle.setAttribute("aria-expanded", "false");
-  const form = document.getElementById("submission-form");
-  if (form) form.addEventListener("submit", event => {
-    event.preventDefault();
-    document.getElementById("form-message").textContent = "Preview only — no information has been saved. Database-backed drafts will be added in the next phase.";
-  });
+  if (selected === "submit") setupParticipantPortal();
 }
 
 
