@@ -2,48 +2,150 @@ const app = document.getElementById("app");
 const nav = document.getElementById("main-nav");
 const menuToggle = document.getElementById("menu-toggle");
 
-const sampleSpecies = [
-  ["Black-capped Chickadee", 126], ["Blue Jay", 84], ["Northern Cardinal", 63],
-  ["Downy Woodpecker", 31], ["Mourning Dove", 28], ["American Goldfinch", 24]
-];
 
 function resultsPage() {
   return `
     <section class="page-head">
-      <div><div class="eyebrow">Circle overview · 2026 season</div><h1>Winter birds, counted together.</h1><p class="lede">A shared record of the birds, people, and effort that make this annual count possible.</p></div>
-      <span class="pill"><span class="dot"></span> Public results preview</span>
+      <div><div class="eyebrow">Cambridge Christmas Bird Count</div><h1>Winter birds, counted together.</h1><p class="lede">A shared record of the birds, people, and effort that make this annual count possible.</p></div>
+      <span class="pill"><span class="dot"></span> Live count results</span>
     </section>
-    <section class="grid">
-      <article class="card span-12">
-        <div class="section-title"><div><div class="eyebrow">The count at a glance</div><h2 style="margin-top:6px">2026 circle totals</h2></div><span class="helper">Illustrative sample figures</span></div>
-        <div class="stat-row">
-          <div class="stat"><div class="metric">1,248</div><div class="metric-label">Birds recorded</div><div class="metric-note">Across approved sample records</div></div>
-          <div class="stat"><div class="metric">42</div><div class="metric-label">Species observed</div><div class="metric-note">Count-day species</div></div>
-          <div class="stat"><div class="metric">18</div><div class="metric-label">Participants</div><div class="metric-note">Field and feeder observers</div></div>
-          <div class="stat"><div class="metric">7</div><div class="metric-label">Areas reporting</div><div class="metric-note">Of 9 configured areas</div></div>
-        </div>
-      </article>
-      <article class="card span-7">
-        <div class="section-title"><h2>Most-reported species</h2><a href="#/results">View species list</a></div>
-        <div class="bar-list">${sampleSpecies.map(([name,count])=>`<div><div class="bar-top"><span>${name}</span><strong>${count}</strong></div><div class="bar-track"><div class="bar-fill" style="width:${count/126*100}%"></div></div></div>`).join("")}</div>
-      </article>
-      <article class="card span-5">
-        <div class="eyebrow">Participation</div><h2 style="margin-top:7px">Every observation adds up.</h2>
-        <p class="empty-note">Field parties, feeder watchers, and nocturnal observers each contribute a different part of the circle's picture. Effort is tracked separately so the final report stays meaningful.</p>
-        <div class="callout">Count-day totals, count-week records, and presence-only observations will remain distinct in the compiler and public report.</div>
-        <div class="actions"><a class="button" href="#/submit">Submit observations</a></div>
-      </article>
-      <article class="card span-12">
-        <div class="section-title"><h2>Area summary</h2><span class="helper">Sample layout · not official results</span></div>
-        <div class="table-wrap"><table><thead><tr><th>Area</th><th>Species</th><th>Birds</th><th>Reports</th></tr></thead><tbody>
-          <tr><td><strong>North Woods</strong></td><td>28</td><td>416</td><td>3</td></tr>
-          <tr><td><strong>River Corridor</strong></td><td>31</td><td>382</td><td>2</td></tr>
-          <tr><td><strong>Village & Fields</strong></td><td>24</td><td>297</td><td>2</td></tr>
-        </tbody></table></div>
-      </article>
+    <section class="grid" id="public-results">
+      <article class="card span-12"><p class="empty-note">Loading approved count results…</p></article>
     </section>`;
 }
 
+async function setupPublicResults() {
+  const host = document.getElementById("public-results");
+  const supabase = window.cbcSupabase;
+  if (!host) return;
+  if (!supabase) {
+    host.innerHTML = '<article class="card span-12"><p class="empty-note">The results database is currently unavailable.</p></article>';
+    return;
+  }
+  const fail = message => {
+    host.innerHTML = `<article class="card span-12"><h2>Results temporarily unavailable</h2><p class="empty-note">${escapeHtml(message)}</p><button class="button secondary" id="results-retry" type="button">Try again</button></article>`;
+    document.getElementById("results-retry")?.addEventListener("click", setupPublicResults);
+  };
+  const yearResult = await supabase.from("count_years")
+    .select("id,year,count_name").eq("is_active", true).maybeSingle();
+  if (yearResult.error) return fail(yearResult.error.message);
+  if (!yearResult.data) {
+    host.innerHTML = '<article class="card span-12"><p class="empty-note">No active count year is configured yet.</p></article>';
+    return;
+  }
+  const year = yearResult.data;
+  const [areaResult, submissionResult] = await Promise.all([
+    supabase.from("areas").select("id,name").eq("count_year_id", year.id).order("sort_order"),
+    supabase.from("submissions").select("id,party_id").eq("status", "approved")
+  ]);
+  if (areaResult.error || submissionResult.error) return fail((areaResult.error || submissionResult.error).message);
+  const areas = areaResult.data || [];
+  const submissions = submissionResult.data || [];
+  const partyIds = [...new Set(submissions.map(item => item.party_id).filter(Boolean))];
+  let parties = [];
+  if (partyIds.length) {
+    const result = await supabase.from("parties").select("id,area_id").in("id", partyIds);
+    if (result.error) return fail(result.error.message);
+    parties = result.data || [];
+  }
+  const partyMap = new Map(parties.map(item => [item.id, item]));
+  const approvedPartyIds = submissions.map(item => item.party_id).filter(id => partyMap.has(id));
+  const submissionIds = submissions.map(item => item.id);
+  let checklists = [];
+  if (submissionIds.length) {
+    const result = await supabase.from("checklists").select("id,submission_id,count_period").in("submission_id", submissionIds);
+    if (result.error) return fail(result.error.message);
+    checklists = result.data || [];
+  }
+  const countDayChecklists = checklists.filter(item => item.count_period === "count_day");
+  const checklistIds = countDayChecklists.map(item => item.id);
+  let observations = [];
+  if (checklistIds.length) {
+    const result = await supabase.from("observations")
+      .select("checklist_id,species_id,quantity,presence_only,feeder_observation")
+      .in("checklist_id", checklistIds);
+    if (result.error) return fail(result.error.message);
+    observations = result.data || [];
+  }
+  const speciesIds = [...new Set(observations.map(item => item.species_id))];
+  let species = [];
+  if (speciesIds.length) {
+    const result = await supabase.from("species").select("id,common_name").in("id", speciesIds);
+    if (result.error) return fail(result.error.message);
+    species = result.data || [];
+  }
+  const speciesMap = new Map(species.map(item => [item.id, item.common_name]));
+  const checklistSubmission = new Map(checklists.map(item => [item.id, item.submission_id]));
+  const submissionParty = new Map(submissions.map(item => [item.id, item.party_id]));
+  const areaStats = new Map(areas.map(area => [area.id, {name:area.name, species:new Set(), birds:0, parties:new Set()}]));
+  const speciesTotals = new Map();
+  const feederMax = new Map();
+  let presenceOnlyRecords = 0;
+  observations.forEach(item => {
+    const partyId = submissionParty.get(checklistSubmission.get(item.checklist_id));
+    const party = partyMap.get(partyId);
+    const stats = party ? areaStats.get(party.area_id) : null;
+    const name = speciesMap.get(item.species_id) || "Unknown species";
+    if (stats) {
+      stats.species.add(item.species_id);
+      stats.parties.add(partyId);
+    }
+    if (item.presence_only) {
+      presenceOnlyRecords++;
+      return;
+    }
+    const quantity = Math.max(0, Number(item.quantity) || 0);
+    if (item.feeder_observation) {
+      const key = `${partyId}|${item.species_id}`;
+      feederMax.set(key, Math.max(feederMax.get(key) || 0, quantity));
+    } else {
+      speciesTotals.set(item.species_id, (speciesTotals.get(item.species_id) || 0) + quantity);
+      if (stats) stats.birds += quantity;
+    }
+  });
+  feederMax.forEach((quantity, key) => {
+    const [partyId, speciesId] = key.split("|");
+    speciesTotals.set(speciesId, (speciesTotals.get(speciesId) || 0) + quantity);
+    const party = partyMap.get(partyId);
+    const stats = party ? areaStats.get(party.area_id) : null;
+    if (stats) stats.birds += quantity;
+  });
+  const birdTotal = [...speciesTotals.values()].reduce((sum, value) => sum + value, 0);
+  const speciesTotal = new Set(observations.map(item => item.species_id)).size;
+  const reportingParties = new Set(approvedPartyIds).size;
+  const reportingAreas = [...areaStats.values()].filter(item => item.parties.size).length;
+  const topSpecies = [...speciesTotals.entries()]
+    .sort((a,b) => b[1]-a[1]).slice(0,8);
+  const maxSpeciesCount = Math.max(1, ...topSpecies.map(item => item[1]));
+  const speciesHtml = topSpecies.length ? topSpecies.map(([id,count]) => `
+    <div><div class="bar-top"><span>${escapeHtml(speciesMap.get(id) || "Unknown species")}</span><strong>${count.toLocaleString()}</strong></div>
+    <div class="bar-track"><div class="bar-fill" style="width:${count/maxSpeciesCount*100}%"></div></div></div>`).join("") : '<p class="empty-note">No count-day species have been approved yet.</p>';
+  const areaRows = [...areaStats.values()].map(item => `
+    <tr><td><strong>${escapeHtml(item.name)}</strong></td><td>${item.species.size}</td><td>${item.birds.toLocaleString()}</td><td>${item.parties.size}</td></tr>`).join("");
+  const countWeekRecords = checklists.filter(item => item.count_period === "count_week").length;
+  host.innerHTML = `
+    <article class="card span-12">
+      <div class="section-title"><div><div class="eyebrow">The count at a glance</div><h2 style="margin-top:6px">${escapeHtml(year.count_name || String(year.year))} totals</h2></div><span class="helper">Approved records only</span></div>
+      <div class="stat-row">
+        <div class="stat"><div class="metric">${birdTotal.toLocaleString()}</div><div class="metric-label">Birds recorded</div><div class="metric-note">Count-day numeric totals</div></div>
+        <div class="stat"><div class="metric">${speciesTotal}</div><div class="metric-label">Species observed</div><div class="metric-note">Includes presence-only records</div></div>
+        <div class="stat"><div class="metric">${reportingParties}</div><div class="metric-label">Reporting parties</div><div class="metric-note">With approved submissions</div></div>
+        <div class="stat"><div class="metric">${reportingAreas}</div><div class="metric-label">Areas reporting</div><div class="metric-note">Of ${areas.length} configured areas</div></div>
+      </div>
+      ${presenceOnlyRecords ? `<p class="helper">${presenceOnlyRecords} presence-only record(s) are included in species totals but not bird totals.</p>` : ""}
+    </article>
+    <article class="card span-7"><div class="section-title"><h2>Most-reported species</h2><span class="helper">Count-day totals</span></div><div class="bar-list">${speciesHtml}</div></article>
+    <article class="card span-5">
+      <div class="eyebrow">Participation</div><h2 style="margin-top:7px">Every observation adds up.</h2>
+      <p class="empty-note">Only compiler-approved count-day records contribute to these totals. Count-week checklists are kept separate and are not included here.</p>
+      <div class="callout">${countWeekRecords} count-week checklist(s) are on file and excluded from the count-day figures. Feeder counts use the highest recorded count per species and party.</div>
+      <div class="actions"><a class="button" href="#/submit">Submit observations</a></div>
+    </article>
+    <article class="card span-12">
+      <div class="section-title"><h2>Area summary</h2><span class="helper">Approved count-day records</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Area</th><th>Species</th><th>Birds</th><th>Reporting parties</th></tr></thead><tbody>${areaRows || '<tr><td colspan="4" class="empty-note">No areas are configured.</td></tr>'}</tbody></table></div>
+    </article>`;
+}
 function submitPage() {
   return `
     <section class="page-head">
@@ -691,6 +793,7 @@ function render() {
   });
   nav.classList.remove("open");
   menuToggle.setAttribute("aria-expanded", "false");
+  if (selected === "results") setupPublicResults();
   if (selected === "submit") setupParticipantPortal();
   if (selected === "admin") setupCompilerPortal();
 }
