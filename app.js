@@ -298,7 +298,10 @@ async function showChecklistObservations(checklistId, submissionId) {
     observedSpecies = speciesResult.data || [];
   }
   const speciesMap = new Map(observedSpecies.map(item => [item.id, item.common_name]));
-  const rows = (observations || []).map(item => `<tr><td>${escapeHtml(speciesMap.get(item.species_id) || "Species")}</td><td>${item.presence_only ? "Presence only" : item.quantity}</td><td>${item.feeder_observation ? "Yes" : "No"}</td><td>${escapeHtml(item.notes || "")}</td></tr>`).join("");
+  const rows = (observations || []).map(item => `
+    <div class="observation-row"><div class="observation-name"><strong>${escapeHtml(speciesMap.get(item.species_id) || "Species")}</strong>
+      <span class="helper">${item.presence_only ? "Presence only" : "Count: " + Number(item.quantity || 0).toLocaleString()}${item.feeder_observation ? " · Feeder" : ""}</span>
+      ${item.notes ? `<span class="observation-note">${escapeHtml(item.notes)}</span>` : ""}</div></div>`).join("");
  
   app.innerHTML = `
     <section class="page-head"><div><div class="eyebrow">Checklist observations</div><h1>Add the birds you recorded.</h1><p class="lede">Add one species at a time. Use presence-only when a reliable count is unavailable.</p></div><span class="pill">Saved checklist</span></section>
@@ -317,6 +320,108 @@ async function showChecklistObservations(checklistId, submissionId) {
           <div class="field"><label for="observation-notes">Notes (optional)</label><textarea id="observation-notes" name="notes" rows="2"></textarea></div>
           <button class="button" type="submit">Save observation</button><p class="helper" id="observation-message" role="status" aria-live="polite"></p>
         </form>
+      </article>
+    </section>`;
+  document.getElementById("back-checklists")?.addEventListener("click", () => openObservationEditor(submissionId));
+  const speciesSearch = document.getElementById("species-search");
+  const speciesSelect = document.getElementById("observation-species");
+  const includeUnusual = document.getElementById("include-unusual");
+  const searchHelp = document.getElementById("species-search-help");
+  let searchSequence = 0;
+  async function searchSpecies() {
+    const term = speciesSearch.value.trim();
+    const sequence = ++searchSequence;
+    if (term.length < 2) {
+      speciesSelect.innerHTML = '<option value="">Enter at least 2 letters</option>';
+      speciesSelect.disabled = true;
+      searchHelp.textContent = "Ontario taxa are shown by default. Enter at least 2 letters to search.";
+      return;
+    }
+    searchHelp.textContent = "Searching…";
+    speciesSelect.disabled = true;
+    let query = supabase.from("species")
+      .select("id,common_name,scientific_name,ebird_code")
+      .eq("is_active", true)
+      .ilike("common_name", `%${term.replace(/[%_]/g, "")}%`)
+      .order("common_name")
+      .limit(50);
+    if (!includeUnusual.checked) query = query.eq("is_ontario", true);
+    const { data, error: searchError } = await query;
+    if (sequence !== searchSequence) return;
+    if (searchError) {
+      searchHelp.textContent = "Search failed: " + searchError.message;
+      return;
+    }
+    const matches = data || [];
+    speciesSelect.innerHTML = matches.length
+      ? '<option value="">Choose the matching species</option>' + matches.map(item => `<option value="${item.id}">${escapeHtml(item.common_name)}${item.scientific_name ? " — " + escapeHtml(item.scientific_name) : ""}</option>`).join("")
+      : '<option value="">No matching taxa found</option>';
+    speciesSelect.disabled = matches.length === 0;
+    searchHelp.textContent = matches.length
+      ? `${matches.length} match(es) shown${matches.length === 50 ? " (first 50)" : ""}. ${includeUnusual.checked ? "Full taxonomy" : "Ontario taxa"}.`
+      : "No matches. Try another spelling or enable the expanded search.";
+  }
+  speciesSearch.addEventListener("input", searchSpecies);
+  includeUnusual.addEventListener("change", searchSpecies);
+  const presence = document.getElementById("presence-only");
+  const quantity = document.getElementById("observation-quantity");
+  presence?.addEventListener("change", () => { quantity.disabled = presence.checked; quantity.required = !presence.checked; });
+  document.getElementById("observation-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const presenceOnly = values.get("presence_only") === "on";
+    const qty = Number(values.get("quantity"));
+    const message = document.getElementById("observation-message");
+    if (!presenceOnly && (!Number.isInteger(qty) || qty < 1)) { message.textContent = "Enter a whole-number count greater than zero, or choose presence only."; return; }
+    message.textContent = "Saving observation…";
+    const { error: saveError } = await supabase.from("observations").insert({
+      checklist_id: checklistId,
+      species_id: values.get("species_id"),
+      quantity: presenceOnly ? null : qty,
+      presence_only: presenceOnly,
+      feeder_observation: values.get("feeder_observation") === "on",
+      notes: String(values.get("notes") || "").trim() || null
+    });
+    if (saveError) { message.textContent = saveError.message; return; }
+    await showChecklistObservations(checklistId, submissionId);
+  });
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+  })[character]);
+}
+
+let authListenerInstalled = false;
+
+async function setupParticipantPortal() {
+  if (!window.cbcSupabase) return;
+  const supabase = window.cbcSupabase;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session) {
+    app.innerHTML = `
+    <section class="page-head observation-heading"><div><div class="eyebrow">Participant portal · checklist</div><h1>Add observations.</h1><p class="lede">Search Ontario species, enter an exact count, and keep presence-only and feeder records distinct.</p></div><span class="pill">Saved checklist</span></section>
+    <section class="grid observation-grid">
+      <article class="card span-12 observation-entry-card">
+        <div class="eyebrow">New observation</div><h2 style="margin-top:7px">Find a species</h2>
+        <form id="observation-form" class="auth-form observation-form">
+          <div class="field"><label for="species-search">Species name</label><input id="species-search" type="search" autocomplete="off" placeholder="e.g. Northern Cardinal" required><span class="helper" id="species-search-help">Ontario taxa are shown by default. Enter at least 2 letters to search.</span></div>
+          <label class="check-row"><input type="checkbox" id="include-unusual"> Include unusual and out-of-region taxa</label>
+          <div class="field"><label for="observation-species">Select species</label><select id="observation-species" name="species_id" required disabled><option value="">Search for a species first</option></select></div>
+          <div class="observation-controls">
+            <div class="field"><label for="observation-quantity">Exact number observed</label><input id="observation-quantity" name="quantity" type="number" min="1" step="1" value="1" inputmode="numeric"></div>
+            <label class="check-row observation-check"><input type="checkbox" name="presence_only" id="presence-only"> Presence only (no count)</label>
+            <label class="check-row observation-check"><input type="checkbox" name="feeder_observation"> Feeder observation</label>
+          </div>
+          <div class="field"><label for="observation-notes">Notes (optional)</label><textarea id="observation-notes" name="notes" rows="2" placeholder="Add any useful details…"></textarea></div>
+          <button class="button" type="submit">Add to checklist</button><p class="helper" id="observation-message" role="status" aria-live="polite"></p>
+        </form>
+      </article>
+      <article class="card span-12 observation-list-card">
+        <div class="section-title"><div><div class="eyebrow">Your saved records</div><h2 style="margin-top:6px">Current checklist</h2></div><span class="helper">${(observations || []).length} observation(s)</span></div>
+        <div class="observation-list">${rows || '<p class="empty-note">No species added yet. Search above to add your first observation.</p>'}</div>
+        <div class="actions"><button class="button secondary" id="back-checklists" type="button">Back to checklists</button></div>
       </article>
     </section>`;
   document.getElementById("back-checklists")?.addEventListener("click", () => openObservationEditor(submissionId));
