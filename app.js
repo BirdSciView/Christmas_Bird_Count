@@ -616,7 +616,8 @@ async function openCompilerSubmission(submissionId) {
     <section class="grid">
       <article class="card span-12"><div class="section-title"><h2>Submission notes</h2><button class="button secondary" id="compiler-back" type="button">Back to queue</button></div>
         <div class="field"><label for="compiler-notes-field">Private compiler notes</label><textarea id="compiler-notes-field" rows="3">${escapeHtml(submission.compiler_notes || "")}</textarea></div>
-        <div class="actions"><button class="button" id="save-compiler-notes" type="button">Save compiler notes</button><span class="helper" id="compiler-detail-message" role="status" aria-live="polite"></span></div>
+        <div class="actions"><button class="button secondary" id="save-compiler-notes" type="button">Save compiler notes</button><span class="helper" id="compiler-detail-message" role="status" aria-live="polite"></span></div>
+        ${submission.status === "pending" ? '<div class="divider"></div><h3>Review decision</h3><p class="helper">Approve this submission when its records are ready for the official count, or return it to the participant as a draft for further work.</p><div class="actions"><button class="button" id="approve-submission" type="button">Approve submission</button><button class="button secondary" id="return-submission" type="button">Return to participant</button></div>' : submission.status === "approved" ? '<p class="helper">This submission is approved and can contribute to official totals.</p>' : '<p class="helper">This submission is not currently awaiting review.</p>'}
       </article>
       ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
     </section>`;
@@ -627,6 +628,32 @@ async function openCompilerSubmission(submissionId) {
     const { error } = await supabase.from("submissions").update({compiler_notes: document.getElementById("compiler-notes-field").value.trim() || null}).eq("id", submissionId);
     message.textContent = error ? error.message : "Compiler notes saved.";
   });
+  async function changeSubmissionStatus(nextStatus, confirmation) {
+    if (!window.confirm(confirmation)) return;
+    const message = document.getElementById("compiler-detail-message");
+    const buttons = [document.getElementById("approve-submission"), document.getElementById("return-submission")].filter(Boolean);
+    buttons.forEach(button => button.disabled = true);
+    message.textContent = "Updating submission status…";
+    const { data, error } = await supabase.from("submissions")
+      .update({status: nextStatus}).eq("id", submissionId).eq("status", "pending")
+      .select("id,status").maybeSingle();
+    if (error) {
+      message.textContent = error.message;
+      buttons.forEach(button => button.disabled = false);
+      return;
+    }
+    if (!data) {
+      message.textContent = "The submission status changed elsewhere. Returning to the queue…";
+      await setupCompilerPortal();
+      return;
+    }
+    await setupCompilerPortal();
+  }
+  document.getElementById("approve-submission")?.addEventListener("click", () =>
+    changeSubmissionStatus("approved", "Approve this submission? Its observations will be eligible for the official count."));
+  document.getElementById("return-submission")?.addEventListener("click", () =>
+    changeSubmissionStatus("draft", "Return this submission to the participant as a draft? They will be able to edit it again."));
+
   document.querySelectorAll(".compiler-presence").forEach(input => input.addEventListener("change", () => {
     const quantity = input.closest("tr").querySelector(".compiler-quantity");
     quantity.disabled = input.checked;
