@@ -494,7 +494,7 @@ async function setupCompilerPortal() {
     const location = [area, subarea].filter(Boolean).join(" · ") || "Area not found";
     const label = party?.party_name || location;
     const date = item.submitted_at || item.created_at;
-    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml((item.submission_type || "unknown").replaceAll("_", " "))}</td><td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td><td>${date ? new Date(date).toLocaleDateString() : "—"}</td><td>${item.source_url ? `<a href="${escapeHtml(item.source_url)}" target="_blank" rel="noopener noreferrer">Open source</a>` : "—"}</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml((item.submission_type || "unknown").replaceAll("_", " "))}</td><td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td><td>${date ? new Date(date).toLocaleDateString() : "—"}</td><td><button class="button small secondary compiler-open" data-submission-id="${item.id}" type="button">Review</button></td></tr>`;
   }).join("") : '<tr><td colspan="5" class="empty-note">No submissions have been created yet.</td></tr>';
 
   app.innerHTML = `
@@ -508,10 +508,11 @@ async function setupCompilerPortal() {
       </div></article>
       <article class="card span-12"><div class="section-title"><h2>Submission queue</h2><button class="button secondary" id="compiler-refresh" type="button">Refresh queue</button></div>
         <p class="helper">Drafts are shown for visibility but are not ready for review. Only approved submissions should contribute to official totals.</p>
-        <div class="table-wrap"><table><thead><tr><th>Party / area</th><th>Source</th><th>Status</th><th>Created</th><th>Checklist source</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Party / area</th><th>Source</th><th>Status</th><th>Created</th><th>Review</th></tr></thead><tbody>${rows}</tbody></table></div>
       </article>
-      <article class="card span-12"><div class="section-title"><h2>Next review tools</h2><span class="helper">Coming in the next stage</span></div><p class="empty-note">Open a submission to inspect its checklists and observations, add compiler notes, return it for clarification, or approve it. Those actions will be added after the queue is confirmed to be reading the live records correctly.</p><button class="button secondary" id="compiler-signout" type="button">Sign out</button><p class="helper" id="compiler-message" role="status" aria-live="polite"></p></article>
+      <article class="card span-12"><div class="section-title"><h2>Compiler account</h2></div><p class="empty-note">Select Review beside a submission to inspect and edit its observations.</p><button class="button secondary" id="compiler-signout" type="button">Sign out</button><p class="helper" id="compiler-message" role="status" aria-live="polite"></p></article>
     </section>`;
+  document.querySelectorAll(".compiler-open").forEach(button => button.addEventListener("click", () => openCompilerSubmission(button.dataset.submissionId)));
   document.getElementById("compiler-refresh")?.addEventListener("click", setupCompilerPortal);
   document.getElementById("compiler-signout")?.addEventListener("click", async () => {
     const { error } = await supabase.auth.signOut();
@@ -519,6 +520,104 @@ async function setupCompilerPortal() {
     if (error) message.textContent = error.message;
     else app.innerHTML = '<section class="card"><p class="empty-note">Signed out. <a href="#/submit">Return to sign in</a>.</p></section>';
   });
+}
+
+async function openCompilerSubmission(submissionId) {
+  const supabase = window.cbcSupabase;
+  app.innerHTML = '<section class="card"><p class="empty-note">Loading submission details…</p></section>';
+  const [submissionResult, checklistResult] = await Promise.all([
+    supabase.from("submissions").select("id,status,submission_type,source_url,compiler_notes,created_at").eq("id", submissionId).single(),
+    supabase.from("checklists").select("id,observation_date,count_period,source_url").eq("submission_id", submissionId).order("observation_date")
+  ]);
+  const failure = submissionResult.error || checklistResult.error;
+  if (failure) {
+    app.innerHTML = `<section class="card"><h2>Couldn't open submission</h2><p class="empty-note">${escapeHtml(failure.message)}</p><button class="button secondary" id="compiler-back" type="button">Back to queue</button></section>`;
+    document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+    return;
+  }
+  const submission = submissionResult.data;
+  const checklists = checklistResult.data || [];
+  const observationResults = await Promise.all(checklists.map(checklist =>
+    supabase.from("observations").select("id,checklist_id,species_id,quantity,presence_only,feeder_observation,notes").eq("checklist_id", checklist.id)
+  ));
+  const observationFailure = observationResults.find(result => result.error);
+  if (observationFailure) {
+    app.innerHTML = `<section class="card"><h2>Couldn't load observations</h2><p class="empty-note">${escapeHtml(observationFailure.error.message)}</p><button class="button secondary" id="compiler-back" type="button">Back to queue</button></section>`;
+    document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+    return;
+  }
+  const observations = observationResults.flatMap(result => result.data || []);
+  const speciesIds = [...new Set(observations.map(item => item.species_id))];
+  let species = [];
+  if (speciesIds.length) {
+    const result = await supabase.from("species").select("id,common_name,scientific_name").in("id", speciesIds);
+    if (result.error) {
+      app.innerHTML = `<section class="card"><h2>Couldn't load species names</h2><p class="empty-note">${escapeHtml(result.error.message)}</p></section>`;
+      return;
+    }
+    species = result.data || [];
+  }
+  const speciesMap = new Map(species.map(item => [item.id, item.common_name]));
+  const checklistSections = checklists.map(checklist => {
+    const rows = observations.filter(item => item.checklist_id === checklist.id);
+    const body = rows.length ? rows.map(item => `
+      <tr>
+        <td><strong>${escapeHtml(speciesMap.get(item.species_id) || "Unknown species")}</strong></td>
+        <td><input class="compiler-quantity" type="number" min="1" step="1" value="${item.quantity ?? 1}" ${item.presence_only ? "disabled" : ""} aria-label="Quantity"></td>
+        <td><input class="compiler-presence" type="checkbox" ${item.presence_only ? "checked" : ""} aria-label="Presence only"></td>
+        <td><input class="compiler-feeder" type="checkbox" ${item.feeder_observation ? "checked" : ""} aria-label="Feeder observation"></td>
+        <td><input class="compiler-notes" type="text" value="${escapeHtml(item.notes || "")}" aria-label="Observation notes"></td>
+        <td><button class="button small secondary compiler-save-observation" data-observation-id="${item.id}" type="button">Save</button></td>
+      </tr>`).join("") : '<tr><td colspan="6" class="empty-note">No observations on this checklist.</td></tr>';
+    return `
+      <article class="card span-12">
+        <div class="section-title"><div><h2>${escapeHtml(checklist.observation_date)} · ${escapeHtml((checklist.count_period || "").replaceAll("_"," "))}</h2><span class="helper">${rows.length} observation(s)</span></div>
+          ${checklist.source_url ? `<a href="${escapeHtml(checklist.source_url)}" target="_blank" rel="noopener noreferrer">Source checklist</a>` : ""}
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>Species</th><th>Count</th><th>Presence only</th><th>Feeder</th><th>Notes</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
+      </article>`;
+  }).join("");
+  app.innerHTML = `
+    <section class="page-head"><div><div class="eyebrow">Compiler review · ${escapeHtml(submission.status)}</div><h1>Submission details.</h1><p class="lede">Review the source records and make corrections where needed. Changes are saved to the database.</p></div><span class="pill">Compiler tools</span></section>
+    <section class="grid">
+      <article class="card span-12"><div class="section-title"><h2>Submission notes</h2><button class="button secondary" id="compiler-back" type="button">Back to queue</button></div>
+        <div class="field"><label for="compiler-notes-field">Private compiler notes</label><textarea id="compiler-notes-field" rows="3">${escapeHtml(submission.compiler_notes || "")}</textarea></div>
+        <div class="actions"><button class="button" id="save-compiler-notes" type="button">Save compiler notes</button><span class="helper" id="compiler-detail-message" role="status" aria-live="polite"></span></div>
+      </article>
+      ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
+    </section>`;
+  document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+  document.getElementById("save-compiler-notes")?.addEventListener("click", async () => {
+    const message = document.getElementById("compiler-detail-message");
+    message.textContent = "Saving…";
+    const { error } = await supabase.from("submissions").update({compiler_notes: document.getElementById("compiler-notes-field").value.trim() || null}).eq("id", submissionId);
+    message.textContent = error ? error.message : "Compiler notes saved.";
+  });
+  document.querySelectorAll(".compiler-presence").forEach(input => input.addEventListener("change", () => {
+    const quantity = input.closest("tr").querySelector(".compiler-quantity");
+    quantity.disabled = input.checked;
+    if (input.checked) quantity.value = "";
+    else if (!quantity.value) quantity.value = "1";
+  }));
+  document.querySelectorAll(".compiler-save-observation").forEach(button => button.addEventListener("click", async () => {
+    const row = button.closest("tr");
+    const presenceOnly = row.querySelector(".compiler-presence").checked;
+    const quantity = Number(row.querySelector(".compiler-quantity").value);
+    const message = document.getElementById("compiler-detail-message");
+    if (!presenceOnly && (!Number.isInteger(quantity) || quantity < 1)) {
+      message.textContent = "Enter a whole-number count greater than zero, or choose presence only.";
+      return;
+    }
+    button.disabled = true;
+    const { error } = await supabase.from("observations").update({
+      quantity: presenceOnly ? null : quantity,
+      presence_only: presenceOnly,
+      feeder_observation: row.querySelector(".compiler-feeder").checked,
+      notes: row.querySelector(".compiler-notes").value.trim() || null
+    }).eq("id", button.dataset.observationId);
+    button.disabled = false;
+    message.textContent = error ? error.message : "Observation saved.";
+  }));
 }
 
 function render() {
