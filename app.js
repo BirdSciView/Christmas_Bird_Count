@@ -302,10 +302,6 @@ async function showChecklistObservations(checklistId, submissionId) {
     <div class="observation-row"><div class="observation-name"><strong>${escapeHtml(speciesMap.get(item.species_id) || "Species")}</strong>
       <span class="helper">${item.presence_only ? "Presence only" : "Count: " + Number(item.quantity || 0).toLocaleString()}${item.feeder_observation ? " · Feeder" : ""}</span>
       ${item.notes ? `<span class="observation-note">${escapeHtml(item.notes)}</span>` : ""}</div></div>`).join("");
-    <div class="observation-row"><div class="observation-name"><strong>${escapeHtml(speciesMap.get(item.species_id) || "Species")}</strong>
-      <span class="helper">${item.presence_only ? "Presence only" : "Count: " + Number(item.quantity || 0).toLocaleString()}${item.feeder_observation ? " · Feeder" : ""}</span>
-      ${item.notes ? `<span class="observation-note">${escapeHtml(item.notes)}</span>` : ""}</div></div>`).join("");
- 
   app.innerHTML = `
     <section class="page-head observation-heading"><div><div class="eyebrow">Participant portal · checklist</div><h1>Add observations.</h1><p class="lede">Search Ontario species, enter an exact count, and keep presence-only and feeder records distinct.</p></div><span class="pill">Saved checklist</span></section>
     <section class="grid observation-grid">
@@ -380,7 +376,10 @@ async function showChecklistObservations(checklistId, submissionId) {
     const presenceOnly = values.get("presence_only") === "on";
     const qty = Number(values.get("quantity"));
     const message = document.getElementById("observation-message");
-    if (!presenceOnly && (!Number.isInteger(qty) || qty < 1)) { message.textContent = "Enter a whole-number count greater than zero, or choose presence only."; return; }
+    if (!presenceOnly && (!Number.isInteger(qty) || qty < 1)) {
+      message.textContent = "Enter a whole-number count greater than zero, or choose presence only.";
+      return;
+    }
     message.textContent = "Saving observation…";
     const { error: saveError } = await supabase.from("observations").insert({
       checklist_id: checklistId,
