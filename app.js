@@ -821,18 +821,23 @@ async function checkDatabaseConnection() {
   const status = document.getElementById("connection-status");
   if (!status) return;
   if (!window.cbcSupabase) {
-    status.textContent = "Database connection unavailable";
+    status.textContent = "Database client did not load · refresh the page";
     status.setAttribute("data-state", "error");
     return;
   }
   status.textContent = "Checking database…";
+  let timeoutId;
   try {
-    const { data, error } = await window.cbcSupabase
+    const query = window.cbcSupabase
       .from("count_years")
       .select("year,count_name")
       .eq("is_active", true)
       .limit(1)
       .maybeSingle();
+    const timeout = new Promise((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error("The database did not respond within 12 seconds. Check your connection and try refreshing.")), 12000);
+    });
+    const { data, error } = await Promise.race([query, timeout]);
     if (error) throw error;
     status.textContent = data
       ? `Database connected · ${data.count_name || data.year}`
@@ -840,8 +845,13 @@ async function checkDatabaseConnection() {
     status.setAttribute("data-state", "ok");
   } catch (error) {
     console.error("CBC database connection check failed:", error);
-    status.textContent = "Database check failed · review Supabase access settings";
+    status.textContent = error.message?.includes("12 seconds")
+      ? "Database check timed out · refresh to retry"
+      : "Database check failed · review Supabase access settings";
     status.setAttribute("data-state", "error");
+    status.title = error.message || "Unknown database error";
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
 }
 
