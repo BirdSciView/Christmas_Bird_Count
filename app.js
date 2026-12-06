@@ -424,29 +424,101 @@ async function setupParticipantPortal() {
 
 function adminPage() {
   return `
-    <section class="page-head"><div><div class="eyebrow">Compiler workspace</div><h1>Count review.</h1><p class="lede">A clear queue for checking submissions, reconciling species, and preparing the circle-wide tally.</p></div><span class="pill">Admin preview · not authenticated</span></section>
+    <section class="page-head"><div><div class="eyebrow">Compiler workspace</div><h1>Count review.</h1><p class="lede">Review incoming submissions before they are included in the Cambridge circle totals.</p></div><span class="pill">Restricted access</span></section>
+    <section class="card"><p class="empty-note">Checking your compiler access…</p></section>`;
+}
+
+async function setupCompilerPortal() {
+  const supabase = window.cbcSupabase;
+  if (!supabase) {
+    app.innerHTML = '<section class="card"><h2>Database unavailable</h2><p class="empty-note">The compiler workspace cannot connect to the database.</p></section>';
+    return;
+  }
+  app.innerHTML = '<section class="card"><p class="empty-note">Checking your compiler access…</p></section>';
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) {
+    app.innerHTML = '<section class="card"><h2>Compiler sign-in required</h2><p class="empty-note">Please sign in with an authorized compiler account to view submissions.</p><a class="button" href="#/submit">Go to sign in</a></section>';
+    return;
+  }
+  const { data: roles, error: roleError } = await supabase.from("user_roles").select("role").eq("user_id", session.user.id);
+  if (roleError) {
+    app.innerHTML = `<section class="card"><h2>Couldn't verify access</h2><p class="empty-note">${escapeHtml(roleError.message)}</p></section>`;
+    return;
+  }
+  const allowed = (roles || []).some(item => item.role === "admin" || item.role === "compiler");
+  if (!allowed) {
+    app.innerHTML = '<section class="card"><h2>Access not authorized</h2><p class="empty-note">This account does not have compiler or administrator privileges.</p><a class="button secondary" href="#/submit">Return to participant portal</a></section>';
+    return;
+  }
+
+  app.innerHTML = '<section class="card"><p class="empty-note">Loading the submission queue…</p></section>';
+  const { data: submissions, error: submissionError } = await supabase.from("submissions")
+    .select("id,party_id,submitted_by,submission_type,status,source_url,submitted_at,created_at")
+    .order("created_at", { ascending: false });
+  if (submissionError) {
+    app.innerHTML = `<section class="card"><h2>Couldn't load submissions</h2><p class="empty-note">${escapeHtml(submissionError.message)}</p><button class="button secondary" id="compiler-retry" type="button">Try again</button></section>`;
+    document.getElementById("compiler-retry")?.addEventListener("click", setupCompilerPortal);
+    return;
+  }
+
+  const items = submissions || [];
+  const partyIds = [...new Set(items.map(item => item.party_id).filter(Boolean))];
+  let parties = [];
+  if (partyIds.length) {
+    const { data, error } = await supabase.from("parties").select("id,party_name,area_id,subarea_id").in("id", partyIds);
+    if (error) {
+      app.innerHTML = `<section class="card"><h2>Couldn't load party details</h2><p class="empty-note">${escapeHtml(error.message)}</p></section>`;
+      return;
+    }
+    parties = data || [];
+  }
+  const [areaResult, subareaResult] = await Promise.all([
+    supabase.from("areas").select("id,name"),
+    supabase.from("subareas").select("id,name")
+  ]);
+  const referenceError = areaResult.error || subareaResult.error;
+  if (referenceError) {
+    app.innerHTML = `<section class="card"><h2>Couldn't load count areas</h2><p class="empty-note">${escapeHtml(referenceError.message)}</p></section>`;
+    return;
+  }
+  const partyMap = new Map(parties.map(item => [item.id, item]));
+  const areaMap = new Map((areaResult.data || []).map(item => [item.id, item.name]));
+  const subareaMap = new Map((subareaResult.data || []).map(item => [item.id, item.name]));
+  const pending = items.filter(item => item.status === "pending").length;
+  const drafts = items.filter(item => item.status === "draft").length;
+  const approved = items.filter(item => item.status === "approved").length;
+  const rows = items.length ? items.map(item => {
+    const party = partyMap.get(item.party_id);
+    const area = party ? areaMap.get(party.area_id) : "";
+    const subarea = party ? subareaMap.get(party.subarea_id) : "";
+    const location = [area, subarea].filter(Boolean).join(" · ") || "Area not found";
+    const label = party?.party_name || location;
+    const date = item.submitted_at || item.created_at;
+    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml((item.submission_type || "unknown").replaceAll("_", " "))}</td><td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td><td>${date ? new Date(date).toLocaleDateString() : "—"}</td><td>${item.source_url ? `<a href="${escapeHtml(item.source_url)}" target="_blank" rel="noopener noreferrer">Open source</a>` : "—"}</td></tr>`;
+  }).join("") : '<tr><td colspan="5" class="empty-note">No submissions have been created yet.</td></tr>';
+
+  app.innerHTML = `
+    <section class="page-head"><div><div class="eyebrow">Compiler workspace</div><h1>Count review.</h1><p class="lede">Incoming records from participants, organized by count area and review status.</p></div><span class="pill">Authorized compiler</span></section>
     <section class="grid">
       <article class="card span-12"><div class="stat-row">
-        <div class="stat"><div class="metric">12</div><div class="metric-label">Submissions received</div></div>
-        <div class="stat"><div class="metric">8</div><div class="metric-label">Ready for review</div></div>
-        <div class="stat"><div class="metric">3</div><div class="metric-label">Need clarification</div></div>
-        <div class="stat"><div class="metric">1</div><div class="metric-label">Approved</div></div>
+        <div class="stat"><div class="metric">${items.length}</div><div class="metric-label">All submissions</div></div>
+        <div class="stat"><div class="metric">${pending}</div><div class="metric-label">Pending review</div></div>
+        <div class="stat"><div class="metric">${drafts}</div><div class="metric-label">Saved drafts</div></div>
+        <div class="stat"><div class="metric">${approved}</div><div class="metric-label">Approved</div></div>
       </div></article>
-      <article class="card span-8"><div class="section-title"><h2>Submission review queue</h2><span class="status review">Sample queue</span></div>
-        <div class="table-wrap"><table><thead><tr><th>Party</th><th>Area</th><th>Source</th><th>Status</th></tr></thead><tbody>
-          <tr><td><strong>North Woods team</strong></td><td>North Woods</td><td>eBird link</td><td><span class="status">Pending</span></td></tr>
-          <tr><td><strong>River group</strong></td><td>River Corridor</td><td>CSV upload</td><td><span class="status review">Check overlap</span></td></tr>
-          <tr><td><strong>Village feeders</strong></td><td>Village & Fields</td><td>Manual</td><td><span class="status">Pending</span></td></tr>
-          <tr><td><strong>Evening owls</strong></td><td>North Woods</td><td>Manual</td><td><span class="status ok">Approved</span></td></tr>
-        </tbody></table></div>
+      <article class="card span-12"><div class="section-title"><h2>Submission queue</h2><button class="button secondary" id="compiler-refresh" type="button">Refresh queue</button></div>
+        <p class="helper">Drafts are shown for visibility but are not ready for review. Only approved submissions should contribute to official totals.</p>
+        <div class="table-wrap"><table><thead><tr><th>Party / area</th><th>Source</th><th>Status</th><th>Created</th><th>Checklist source</th></tr></thead><tbody>${rows}</tbody></table></div>
       </article>
-      <article class="card span-4"><div class="eyebrow">Compiler tools</div><h2 style="margin-top:7px">Keep the record clean.</h2><div class="bar-list"><div class="callout">Species reconciliation · standard names and aliases</div><div class="callout">Duplicate detection · flag, never silently merge</div><div class="callout">Effort aggregation · party and circle-level fields</div><div class="callout">Area management · preserve historical assignments</div></div></article>
-      <article class="card span-12"><h2>Species tally preview</h2><div class="table-wrap"><table><thead><tr><th>Species</th><th>North Woods</th><th>River Corridor</th><th>Village & Fields</th><th>Circle total</th><th>Review</th></tr></thead><tbody>
-        <tr><td><strong>Black-capped Chickadee</strong></td><td>44</td><td>51</td><td>31</td><td>126</td><td><span class="status ok">Checked</span></td></tr>
-        <tr><td><strong>Blue Jay</strong></td><td>28</td><td>32</td><td>24</td><td>84</td><td><span class="status">Pending</span></td></tr>
-        <tr><td><strong>Northern Cardinal</strong></td><td>12</td><td>27</td><td>24</td><td>63</td><td><span class="status">Pending</span></td></tr>
-      </tbody></table></div><p class="helper">Future controls will open source records, allow corrections and compiler notes, and record every approval in an audit log.</p></article>
+      <article class="card span-12"><div class="section-title"><h2>Next review tools</h2><span class="helper">Coming in the next stage</span></div><p class="empty-note">Open a submission to inspect its checklists and observations, add compiler notes, return it for clarification, or approve it. Those actions will be added after the queue is confirmed to be reading the live records correctly.</p><button class="button secondary" id="compiler-signout" type="button">Sign out</button><p class="helper" id="compiler-message" role="status" aria-live="polite"></p></article>
     </section>`;
+  document.getElementById("compiler-refresh")?.addEventListener("click", setupCompilerPortal);
+  document.getElementById("compiler-signout")?.addEventListener("click", async () => {
+    const { error } = await supabase.auth.signOut();
+    const message = document.getElementById("compiler-message");
+    if (error) message.textContent = error.message;
+    else app.innerHTML = '<section class="card"><p class="empty-note">Signed out. <a href="#/submit">Return to sign in</a>.</p></section>';
+  });
 }
 
 function render() {
@@ -460,6 +532,7 @@ function render() {
   nav.classList.remove("open");
   menuToggle.setAttribute("aria-expanded", "false");
   if (selected === "submit") setupParticipantPortal();
+  if (selected === "admin") setupCompilerPortal();
 }
 
 
