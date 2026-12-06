@@ -402,14 +402,6 @@ function escapeHtml(value) {
 
 let authListenerInstalled = false;
 
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, character => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
-  })[character]);
-}
-
-let authListenerInstalled = false;
-
 async function setupParticipantPortal() {
   if (!window.cbcSupabase) return;
   const supabase = window.cbcSupabase;
