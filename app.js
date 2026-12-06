@@ -618,21 +618,55 @@ async function setupCompilerPortal() {
     }
     parties = data || [];
   }
-  const [areaResult, subareaResult] = await Promise.all([
-    supabase.from("areas").select("id,name"),
-    supabase.from("subareas").select("id,name")
+  const [areaResult, yearResult] = await Promise.all([
+    supabase.from("areas").select("id,name,count_year_id").order("sort_order"),
+    supabase.from("count_years").select("id,year,count_name").eq("is_active", true).maybeSingle()
   ]);
-  const referenceError = areaResult.error || subareaResult.error;
+  const referenceError = areaResult.error || yearResult.error;
   if (referenceError) {
     app.innerHTML = `<section class="card"><h2>Couldn't load count areas</h2><p class="empty-note">${escapeHtml(referenceError.message)}</p></section>`;
     return;
   }
+  const activeYear = yearResult.data;
+  const activeAreas = (areaResult.data || []).filter(item => activeYear && item.count_year_id === activeYear.id);
+  const activeAreaIds = activeAreas.map(item => item.id);
+  let activeSubareas = [];
+  let subareaEffort = [];
+  if (activeAreaIds.length) {
+    const result = await supabase.from("subareas").select("id,name,area_id").in("area_id", activeAreaIds).order("sort_order");
+    if (result.error) {
+      app.innerHTML = `<section class="card"><h2>Couldn't load subareas</h2><p class="empty-note">${escapeHtml(result.error.message)}</p></section>`;
+      return;
+    }
+    activeSubareas = result.data || [];
+  }
+  if (activeYear) {
+    const result = await supabase.from("subarea_effort")
+      .select("id,subarea_id,minimum_parties,maximum_parties")
+      .eq("count_year_id", activeYear.id);
+    if (result.error) {
+      app.innerHTML = `<section class="card"><h2>Couldn't load subarea party counts</h2><p class="empty-note">${escapeHtml(result.error.message)}</p></section>`;
+      return;
+    }
+    subareaEffort = result.data || [];
+  }
   const partyMap = new Map(parties.map(item => [item.id, item]));
   const areaMap = new Map((areaResult.data || []).map(item => [item.id, item.name]));
-  const subareaMap = new Map((subareaResult.data || []).map(item => [item.id, item.name]));
+  const subareaMap = new Map(activeSubareas.map(item => [item.id, item.name]));
+  const subareaEffortMap = new Map(subareaEffort.map(item => [item.subarea_id, item]));
   const pending = items.filter(item => item.status === "pending").length;
   const drafts = items.filter(item => item.status === "draft").length;
   const approved = items.filter(item => item.status === "approved").length;
+  const coverageRows = activeSubareas.length ? activeSubareas.map(subarea => {
+    const saved = subareaEffortMap.get(subarea.id);
+    const areaName = areaMap.get(subarea.area_id) || "Area";
+    return `<tr data-subarea-effort-row="${subarea.id}">
+      <td><strong>${escapeHtml(areaName)} · ${escapeHtml(subarea.name)}</strong></td>
+      <td><input class="subarea-minimum" type="number" min="0" step="1" value="${saved?.minimum_parties ?? ""}" aria-label="Minimum parties in ${escapeHtml(areaName)} ${escapeHtml(subarea.name)}"></td>
+      <td><input class="subarea-maximum" type="number" min="0" step="1" value="${saved?.maximum_parties ?? ""}" aria-label="Maximum parties in ${escapeHtml(areaName)} ${escapeHtml(subarea.name)}"></td>
+      <td><button class="button small secondary save-subarea-effort" data-subarea-id="${subarea.id}" type="button">Save</button><span class="helper subarea-effort-message" role="status" aria-live="polite"></span></td>
+    </tr>`;
+  }).join("") : '<tr><td colspan="4" class="empty-note">No subareas are configured for the active count year.</td></tr>';
   const rows = items.length ? items.map(item => {
     const party = partyMap.get(item.party_id);
     const area = party ? areaMap.get(party.area_id) : "";
@@ -656,9 +690,45 @@ async function setupCompilerPortal() {
         <p class="helper">Drafts are shown for visibility but are not ready for review. Only approved submissions should contribute to official totals.</p>
         <div class="table-wrap"><table><thead><tr><th>Party / area</th><th>Source</th><th>Status</th><th>Created</th><th>Review</th></tr></thead><tbody>${rows}</tbody></table></div>
       </article>
+      <article class="card span-12">
+        <div class="section-title"><div><h2>Subarea party coverage</h2><span class="helper">${activeYear ? escapeHtml(activeYear.count_name || String(activeYear.year)) : "No active count year"}</span></div></div>
+        <p class="helper">Enter the minimum and maximum number of parties that were active at the same time in each subarea. Leave a field blank if it is not yet known. The overall count totals will add the subarea values together.</p>
+        <div class="table-wrap"><table><thead><tr><th>Subarea</th><th>Minimum parties</th><th>Maximum parties</th><th></th></tr></thead><tbody>${coverageRows}</tbody></table></div>
+      </article>
       <article class="card span-12"><div class="section-title"><h2>Compiler account</h2></div><p class="empty-note">Select Review beside a submission to inspect and edit its observations.</p><button class="button secondary" id="compiler-signout" type="button">Sign out</button><p class="helper" id="compiler-message" role="status" aria-live="polite"></p></article>
     </section>`;
   document.querySelectorAll(".compiler-open").forEach(button => button.addEventListener("click", () => openCompilerSubmission(button.dataset.submissionId)));
+  document.querySelectorAll(".save-subarea-effort").forEach(button => button.addEventListener("click", async () => {
+    const row = button.closest("tr");
+    const message = row.querySelector(".subarea-effort-message");
+    const minRaw = row.querySelector(".subarea-minimum").value;
+    const maxRaw = row.querySelector(".subarea-maximum").value;
+    const minimum = minRaw === "" ? null : Number(minRaw);
+    const maximum = maxRaw === "" ? null : Number(maxRaw);
+    if ((minimum !== null && (!Number.isInteger(minimum) || minimum < 0)) ||
+        (maximum !== null && (!Number.isInteger(maximum) || maximum < 0))) {
+      message.textContent = "Enter whole numbers of zero or more.";
+      return;
+    }
+    if (minimum !== null && maximum !== null && minimum > maximum) {
+      message.textContent = "Minimum cannot exceed maximum.";
+      return;
+    }
+    if (!activeYear) {
+      message.textContent = "There is no active count year.";
+      return;
+    }
+    button.disabled = true;
+    message.textContent = "Saving…";
+    const { error } = await supabase.from("subarea_effort").upsert({
+      count_year_id: activeYear.id,
+      subarea_id: button.dataset.subareaId,
+      minimum_parties: minimum,
+      maximum_parties: maximum
+    }, {onConflict: "count_year_id,subarea_id"});
+    button.disabled = false;
+    message.textContent = error ? error.message : "Saved.";
+  }));
   document.getElementById("compiler-refresh")?.addEventListener("click", setupCompilerPortal);
   document.getElementById("compiler-signout")?.addEventListener("click", async () => {
     const { error } = await supabase.auth.signOut();
