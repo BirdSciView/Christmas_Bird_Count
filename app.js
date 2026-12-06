@@ -126,12 +126,11 @@ function participantSignedIn(session, profile, countYear, areas, subareas, submi
 async function openObservationEditor(submissionId, countYear) {
   const supabase = window.cbcSupabase;
   app.innerHTML = '<section class="card"><p class="empty-note">Loading your checklist…</p></section>';
-  const [submissionResult, checklistResult, speciesResult] = await Promise.all([
+  const [submissionResult, checklistResult] = await Promise.all([
     supabase.from("submissions").select("id,status,submission_type").eq("id", submissionId).single(),
-    supabase.from("checklists").select("id,observation_date,count_period,source_url,created_at").eq("submission_id", submissionId).order("created_at"),
-    supabase.from("species").select("id,common_name,scientific_name,ebird_code").eq("is_active", true).order("common_name")
+    supabase.from("checklists").select("id,observation_date,count_period,source_url,created_at").eq("submission_id", submissionId).order("created_at")
   ]);
-  const failure = [submissionResult, checklistResult, speciesResult].find(result => result.error);
+  const failure = [submissionResult, checklistResult].find(result => result.error);
   if (failure) {
     app.innerHTML = `<section class="card"><h2>Couldn't open observations</h2><p class="empty-note">${escapeHtml(failure.error.message)}</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>`;
     document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
@@ -144,9 +143,7 @@ async function openObservationEditor(submissionId, countYear) {
     return;
   }
   const checklists = checklistResult.data || [];
-  const species = speciesResult.data || [];
-  const options = species.map(item => `<option value="${item.id}">${escapeHtml(item.common_name)}${item.scientific_name ? " — " + escapeHtml(item.scientific_name) : ""}</option>`).join("");
-  app.innerHTML = `
+   app.innerHTML = `
     <section class="page-head"><div><div class="eyebrow">Participant portal · draft</div><h1>Enter observations.</h1><p class="lede">Keep count-day and count-week records separate. Presence-only records are saved without a numeric count.</p></div><span class="pill">Draft submission</span></section>
     <section class="grid">
       <article class="card span-12"><div class="section-title"><h2>Your checklists</h2><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></div>
@@ -172,12 +169,12 @@ async function openObservationEditor(submissionId, countYear) {
       observation_date: values.get("observation_date")
     }).select("id").single();
     if (error) { message.textContent = error.message; return; }
-    await showChecklistObservations(data.id, submissionId, species);
+    await showChecklistObservations(data.id, submissionId);
   });
-  document.querySelectorAll(".view-checklist").forEach(button => button.addEventListener("click", () => showChecklistObservations(button.dataset.checklistId, submissionId, species)));
+  document.querySelectorAll(".view-checklist").forEach(button => button.addEventListener("click", () => showChecklistObservations(button.dataset.checklistId, submissionId)));
 }
 
-async function showChecklistObservations(checklistId, submissionId, species) {
+async function showChecklistObservations(checklistId, submissionId) {
   const supabase = window.cbcSupabase;
   const { data: observations, error } = await supabase.from("observations")
     .select("id,quantity,presence_only,feeder_observation,notes,species_id")
@@ -187,9 +184,20 @@ async function showChecklistObservations(checklistId, submissionId, species) {
     document.getElementById("back-checklists")?.addEventListener("click", () => openObservationEditor(submissionId));
     return;
   }
-  const speciesMap = new Map(species.map(item => [item.id, item.common_name]));
+  const observedIds = [...new Set((observations || []).map(item => item.species_id))];
+  let observedSpecies = [];
+  if (observedIds.length) {
+    const speciesResult = await supabase.from("species").select("id,common_name").in("id", observedIds);
+    if (speciesResult.error) {
+      app.innerHTML = `<section class="card"><p class="empty-note">${escapeHtml(speciesResult.error.message)}</p><button class="button secondary" id="back-checklists" type="button">Back</button></section>`;
+      document.getElementById("back-checklists")?.addEventListener("click", () => openObservationEditor(submissionId));
+      return;
+    }
+    observedSpecies = speciesResult.data || [];
+  }
+  const speciesMap = new Map(observedSpecies.map(item => [item.id, item.common_name]));
   const rows = (observations || []).map(item => `<tr><td>${escapeHtml(speciesMap.get(item.species_id) || "Species")}</td><td>${item.presence_only ? "Presence only" : item.quantity}</td><td>${item.feeder_observation ? "Yes" : "No"}</td><td>${escapeHtml(item.notes || "")}</td></tr>`).join("");
-  const options = species.map(item => `<option value="${item.id}">${escapeHtml(item.common_name)}${item.scientific_name ? " — " + escapeHtml(item.scientific_name) : ""}</option>`).join("");
+ 
   app.innerHTML = `
     <section class="page-head"><div><div class="eyebrow">Checklist observations</div><h1>Add the birds you recorded.</h1><p class="lede">Add one species at a time. Use presence-only when a reliable count is unavailable.</p></div><span class="pill">Saved checklist</span></section>
     <section class="grid">
@@ -197,17 +205,59 @@ async function showChecklistObservations(checklistId, submissionId, species) {
         <div class="table-wrap"><table><thead><tr><th>Species</th><th>Quantity</th><th>Feeder</th><th>Notes</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="empty-note">No species added yet.</td></tr>'}</tbody></table></div>
       </article>
       <article class="card span-12"><div class="eyebrow">Add observation</div><h2 style="margin-top:7px">Species and count</h2>
-        ${species.length ? `<form id="observation-form" class="auth-form">
-          <div class="field"><label for="observation-species">Species</label><select id="observation-species" name="species_id" required><option value="">Choose a species</option>${options}</select></div>
-          <div class="field"><label for="observation-quantity">Number observed</label><input id="observation-quantity" name="quantity" type="number" min="0" step="1" value="1"></div>
+        <form id="observation-form" class="auth-form">
+          <div class="field"><label for="species-search">Find a species</label><input id="species-search" type="search" autocomplete="off" placeholder="Start typing a bird name…" required><span class="helper" id="species-search-help">Ontario taxa are shown by default. Enter at least 2 letters to search.</span></div>
+          <label class="check-row"><input type="checkbox" id="include-unusual"> Include unusual and out-of-region taxa</label>
+          <div class="field"><label for="observation-species">Matching species</label><select id="observation-species" name="species_id" required disabled><option value="">Search for a species first</option></select></div>
+          <div class="field"><label for="observation-quantity">Number observed</label><input id="observation-quantity" name="quantity" type="number" min="1" step="1" value="1"></div>
           <label class="check-row"><input type="checkbox" name="presence_only" id="presence-only"> Presence only (no numeric count)</label>
           <label class="check-row"><input type="checkbox" name="feeder_observation"> Feeder observation</label>
           <div class="field"><label for="observation-notes">Notes (optional)</label><textarea id="observation-notes" name="notes" rows="2"></textarea></div>
           <button class="button" type="submit">Save observation</button><p class="helper" id="observation-message" role="status" aria-live="polite"></p>
-        </form>` : '<p class="empty-note">The species reference list is empty. The checklist is ready, but species must be loaded into the species table before observations can be entered.</p>'}
+        </form>
       </article>
     </section>`;
   document.getElementById("back-checklists")?.addEventListener("click", () => openObservationEditor(submissionId));
+  const speciesSearch = document.getElementById("species-search");
+  const speciesSelect = document.getElementById("observation-species");
+  const includeUnusual = document.getElementById("include-unusual");
+  const searchHelp = document.getElementById("species-search-help");
+  let searchSequence = 0;
+  async function searchSpecies() {
+    const term = speciesSearch.value.trim();
+    const sequence = ++searchSequence;
+    if (term.length < 2) {
+      speciesSelect.innerHTML = '<option value="">Enter at least 2 letters</option>';
+      speciesSelect.disabled = true;
+      searchHelp.textContent = "Ontario taxa are shown by default. Enter at least 2 letters to search.";
+      return;
+    }
+    searchHelp.textContent = "Searching…";
+    speciesSelect.disabled = true;
+    let query = supabase.from("species")
+      .select("id,common_name,scientific_name,ebird_code")
+      .eq("is_active", true)
+      .ilike("common_name", `%${term.replace(/[%_]/g, "")}%`)
+      .order("common_name")
+      .limit(50);
+    if (!includeUnusual.checked) query = query.eq("is_ontario", true);
+    const { data, error: searchError } = await query;
+    if (sequence !== searchSequence) return;
+    if (searchError) {
+      searchHelp.textContent = "Search failed: " + searchError.message;
+      return;
+    }
+    const matches = data || [];
+    speciesSelect.innerHTML = matches.length
+      ? '<option value="">Choose the matching species</option>' + matches.map(item => `<option value="${item.id}">${escapeHtml(item.common_name)}${item.scientific_name ? " — " + escapeHtml(item.scientific_name) : ""}</option>`).join("")
+      : '<option value="">No matching taxa found</option>';
+    speciesSelect.disabled = matches.length === 0;
+    searchHelp.textContent = matches.length
+      ? `${matches.length} match(es) shown${matches.length === 50 ? " (first 50)" : ""}. ${includeUnusual.checked ? "Full taxonomy" : "Ontario taxa"}.`
+      : "No matches. Try another spelling or enable the expanded search.";
+  }
+  speciesSearch.addEventListener("input", searchSpecies);
+  includeUnusual.addEventListener("change", searchSpecies);
   const presence = document.getElementById("presence-only");
   const quantity = document.getElementById("observation-quantity");
   presence?.addEventListener("change", () => { quantity.disabled = presence.checked; quantity.required = !presence.checked; });
@@ -228,7 +278,7 @@ async function showChecklistObservations(checklistId, submissionId, species) {
       notes: String(values.get("notes") || "").trim() || null
     });
     if (saveError) { message.textContent = saveError.message; return; }
-    await showChecklistObservations(checklistId, submissionId, species);
+    await showChecklistObservations(checklistId, submissionId);
   });
 }
 
