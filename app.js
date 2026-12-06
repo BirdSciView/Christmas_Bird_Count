@@ -672,7 +672,7 @@ async function openCompilerSubmission(submissionId) {
   const supabase = window.cbcSupabase;
   app.innerHTML = '<section class="card"><p class="empty-note">Loading submission details…</p></section>';
   const [submissionResult, checklistResult] = await Promise.all([
-    supabase.from("submissions").select("id,status,submission_type,source_url,compiler_notes,created_at").eq("id", submissionId).single(),
+    supabase.from("submissions").select("id,party_id,status,submission_type,source_url,compiler_notes,created_at").eq("id", submissionId).single(),
     supabase.from("checklists").select("id,observation_date,count_period,source_url").eq("submission_id", submissionId).order("observation_date")
   ]);
   const failure = submissionResult.error || checklistResult.error;
@@ -682,6 +682,31 @@ async function openCompilerSubmission(submissionId) {
     return;
   }
   const submission = submissionResult.data;
+  const partyResult = await supabase.from("parties")
+    .select("id,party_name,area_id,subarea_id").eq("id", submission.party_id).single();
+  if (partyResult.error) {
+    app.innerHTML = `<section class="card"><h2>Couldn't load reporting party</h2><p class="empty-note">${escapeHtml(partyResult.error.message)}</p><button class="button secondary" id="compiler-back" type="button">Back to queue</button></section>`;
+    document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+    return;
+  }
+  const party = partyResult.data;
+  const effortResult = await supabase.from("effort").select("*").eq("party_id", party.id).maybeSingle();
+  if (effortResult.error) {
+    app.innerHTML = `<section class="card"><h2>Couldn't load effort details</h2><p class="empty-note">${escapeHtml(effortResult.error.message)}</p><button class="button secondary" id="compiler-back" type="button">Back to queue</button></section>`;
+    document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+    return;
+  }
+  const effort = effortResult.data;
+  const durationToInput = value => {
+    if (value === null || value === undefined || value === "") return "";
+    const minutes = Math.round(Number(value) * 60);
+    return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  };
+  const durationFromInput = value => {
+    if (!value) return null;
+    const match = String(value).trim().match(/^(\\d{1,3}):([0-5]\\d)$/);
+    return match ? Number(match[1]) + Number(match[2]) / 60 : NaN;
+  };
   const checklists = checklistResult.data || [];
   const observationResults = await Promise.all(checklists.map(checklist =>
     supabase.from("observations").select("id,checklist_id,species_id,quantity,presence_only,feeder_observation,notes").eq("checklist_id", checklist.id)
@@ -749,6 +774,26 @@ async function openCompilerSubmission(submissionId) {
         ${submission.status === "pending" ? '<div class="divider"></div><h3>Review decision</h3><p class="helper">Approve this submission when its records are ready for the official count, or return it to the participant as a draft for further work.</p><div class="actions"><button class="button" id="approve-submission" type="button">Approve submission</button><button class="button secondary" id="return-submission" type="button">Return to participant</button></div>' : submission.status === "approved" ? '<p class="helper">This submission is approved and can contribute to official totals.</p>' : '<p class="helper">This submission is not currently awaiting review.</p>'}
       </article>
       <article class="card span-12">
+        <div class="eyebrow">Count effort</div><h2 style="margin-top:7px">Reporting-party effort</h2>
+        <p class="helper">Record the effort for this reporting party. All duration fields are entered as <strong>HH:MM</strong> (hours:minutes), for example 02:30. Distances are in kilometres.</p>
+        <form id="compiler-effort-form" class="auth-form">
+          <div class="field"><label for="effort-start-time">Start time</label><input id="effort-start-time" name="start_time" type="time" value="${escapeHtml(effort?.start_time || "")}"></div>
+          <div class="field"><label for="effort-stop-time">Stop time</label><input id="effort-stop-time" name="stop_time" type="time" value="${escapeHtml(effort?.stop_time || "")}"></div>
+          <div class="field"><label for="effort-field-observers">Total field observers</label><input id="effort-field-observers" name="field_observers" type="number" min="0" step="1" value="${effort?.field_observers ?? ""}"></div>
+          <div class="field"><label for="effort-feeder-watchers">Observers at feeders</label><input id="effort-feeder-watchers" name="feeder_watchers" type="number" min="0" step="1" value="${effort?.feeder_watchers ?? ""}"></div>
+          <div class="field"><label for="effort-foot-hours">Foot hours (HH:MM)</label><input id="effort-foot-hours" name="foot_hours" type="text" inputmode="numeric" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.foot_hours)}"></div>
+          <div class="field"><label for="effort-foot-distance">Foot distance (km)</label><input id="effort-foot-distance" name="foot_distance_km" type="number" min="0" step="0.1" value="${effort?.foot_distance_km ?? ""}"></div>
+          <div class="field"><label for="effort-vehicle-hours">Car hours (HH:MM)</label><input id="effort-vehicle-hours" name="vehicle_hours" type="text" inputmode="numeric" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.vehicle_hours)}"></div>
+          <div class="field"><label for="effort-vehicle-distance">Car distance (km)</label><input id="effort-vehicle-distance" name="vehicle_distance_km" type="number" min="0" step="0.1" value="${effort?.vehicle_distance_km ?? ""}"></div>
+          <div class="field"><label for="effort-other-hours">Other transport hours (HH:MM)</label><input id="effort-other-hours" name="other_hours" type="text" inputmode="numeric" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.other_hours)}"></div>
+          <div class="field"><label for="effort-other-distance">Other transport distance (km)</label><input id="effort-other-distance" name="other_distance_km" type="number" min="0" step="0.1" value="${effort?.other_distance_km ?? ""}"></div>
+          <div class="field"><label for="effort-feeder-hours">Feeder hours (HH:MM)</label><input id="effort-feeder-hours" name="feeder_hours" type="text" inputmode="numeric" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.feeder_hours)}"></div>
+          <div class="field"><label for="effort-nocturnal-hours">Nocturnal hours (HH:MM)</label><input id="effort-nocturnal-hours" name="nocturnal_hours" type="text" inputmode="numeric" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.nocturnal_hours)}"></div>
+          <div class="field"><label for="effort-nocturnal-distance">Nocturnal distance (km)</label><input id="effort-nocturnal-distance" name="nocturnal_distance_km" type="number" min="0" step="0.1" value="${effort?.nocturnal_distance_km ?? ""}"></div>
+          <div class="actions"><button class="button" type="submit">Save reporting-party effort</button><span class="helper" id="compiler-effort-message" role="status" aria-live="polite"></span></div>
+        </form>
+      </article>
+      <article class="card span-12">
         <div class="eyebrow">Compiler entry</div><h2 style="margin-top:7px">Create a new checklist</h2>
         <p class="helper">Add a separate count-day or count-week list to this submission.</p>
         ${submission.status === "approved" ? '<p class="helper"><strong>Note:</strong> This submission is already approved. A new checklist and its observations will be included in public totals as soon as they are saved.</p>' : ""}
@@ -762,6 +807,54 @@ async function openCompilerSubmission(submissionId) {
       ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
     </section>`;
   document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+  document.getElementById("compiler-effort-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const message = document.getElementById("compiler-effort-message");
+    const durationFields = ["foot_hours", "vehicle_hours", "other_hours", "feeder_hours", "nocturnal_hours"];
+    const payload = {
+      start_time: values.get("start_time") || null,
+      stop_time: values.get("stop_time") || null
+    };
+    for (const field of durationFields) {
+      const converted = durationFromInput(values.get(field));
+      if (Number.isNaN(converted)) {
+        message.textContent = "Enter every duration as HH:MM, for example 02:30.";
+        return;
+      }
+      payload[field] = converted;
+    }
+    const integerFields = ["field_observers", "feeder_watchers"];
+    for (const field of integerFields) {
+      const raw = values.get(field);
+      const number = raw === "" ? null : Number(raw);
+      if (number !== null && (!Number.isInteger(number) || number < 0)) {
+        message.textContent = "Observer counts must be whole numbers of zero or more.";
+        return;
+      }
+      payload[field] = number;
+    }
+    const distanceFields = ["foot_distance_km", "vehicle_distance_km", "other_distance_km", "nocturnal_distance_km"];
+    for (const field of distanceFields) {
+      const raw = values.get(field);
+      const number = raw === "" ? null : Number(raw);
+      if (number !== null && (!Number.isFinite(number) || number < 0)) {
+        message.textContent = "Distances must be zero or greater.";
+        return;
+      }
+      payload[field] = number;
+    }
+    message.textContent = "Saving effort…";
+    const result = effort
+      ? await supabase.from("effort").update(payload).eq("id", effort.id)
+      : await supabase.from("effort").insert({...payload, party_id: party.id});
+    if (result.error) {
+      message.textContent = result.error.message;
+      return;
+    }
+    message.textContent = "Reporting-party effort saved.";
+  });
   document.getElementById("compiler-new-checklist-form")?.addEventListener("submit", async event => {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
