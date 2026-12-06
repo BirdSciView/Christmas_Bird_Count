@@ -92,14 +92,14 @@ function participantSignedIn(session, profile, countYear, areas, subareas, submi
     const party = partyMap.get(item.party_id);
     const location = party ? [areaMap.get(party.area_id), subareaMap.get(party.subarea_id)].filter(Boolean).join(" · ") : "Count area";
     const label = party?.party_name || location || "Count submission";
-    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml(item.submission_type.replace("_", " "))}</td><td><span class="status">${escapeHtml(item.status)}</span></td><td>${new Date(item.created_at).toLocaleDateString()}</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml(item.submission_type.replace("_", " "))}</td><td><span class="status">${escapeHtml(item.status)}</span></td><td>${new Date(item.created_at).toLocaleDateString()}</td><td><button class="button small secondary open-observations" data-submission-id="${item.id}" type="button" ${item.status !== "draft" ? "disabled" : ""}>Enter observations</button></td></tr>`;
   }).join("") : `<tr><td colspan="4" class="empty-note">You don't have any submissions yet. Start one below.</td></tr>`;
   return `
     <section class="page-head"><div><div class="eyebrow">Participant portal</div><h1>Welcome to the count.</h1><p class="lede">You're signed in as ${escapeHtml(email)}.</p></div><span class="pill"><span class="dot"></span> Signed in</span></section>
     <section class="grid">
       <article class="card span-8">
         <div class="section-title"><h2>Your submissions</h2><span class="helper">${submissions.length} saved</span></div>
-        <div class="table-wrap"><table><thead><tr><th>Party / area</th><th>Type</th><th>Status</th><th>Created</th></tr></thead><tbody>${submissionRows}</tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Party / area</th><th>Type</th><th>Status</th><th>Created</th><th></th></tr></thead><tbody>${submissionRows}</tbody></table></div>
         <div class="callout">Drafts are private to your account and can be completed later. They are not included in public results.</div>
       </article>
       <article class="card span-4">
@@ -122,6 +122,116 @@ function participantSignedIn(session, profile, countYear, areas, subareas, submi
     </section>`;
 }
 
+
+async function openObservationEditor(submissionId, countYear) {
+  const supabase = window.cbcSupabase;
+  app.innerHTML = '<section class="card"><p class="empty-note">Loading your checklist…</p></section>';
+  const [submissionResult, checklistResult, speciesResult] = await Promise.all([
+    supabase.from("submissions").select("id,status,submission_type").eq("id", submissionId).single(),
+    supabase.from("checklists").select("id,observation_date,count_period,source_url,created_at").eq("submission_id", submissionId).order("created_at"),
+    supabase.from("species").select("id,common_name,scientific_name,ebird_code").eq("is_active", true).order("common_name")
+  ]);
+  const failure = [submissionResult, checklistResult, speciesResult].find(result => result.error);
+  if (failure) {
+    app.innerHTML = `<section class="card"><h2>Couldn't open observations</h2><p class="empty-note">${escapeHtml(failure.error.message)}</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>`;
+    document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
+    return;
+  }
+  const submission = submissionResult.data;
+  if (submission.status !== "draft") {
+    app.innerHTML = '<section class="card"><h2>This submission is read-only</h2><p class="empty-note">Only drafts can be edited.</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>';
+    document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
+    return;
+  }
+  const checklists = checklistResult.data || [];
+  const species = speciesResult.data || [];
+  const options = species.map(item => `<option value="${item.id}">${escapeHtml(item.common_name)}${item.scientific_name ? " — " + escapeHtml(item.scientific_name) : ""}</option>`).join("");
+  app.innerHTML = `
+    <section class="page-head"><div><div class="eyebrow">Participant portal · draft</div><h1>Enter observations.</h1><p class="lede">Keep count-day and count-week records separate. Presence-only records are saved without a numeric count.</p></div><span class="pill">Draft submission</span></section>
+    <section class="grid">
+      <article class="card span-12"><div class="section-title"><h2>Your checklists</h2><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Period</th><th>Observations</th><th></th></tr></thead><tbody id="checklist-rows">${checklists.length ? checklists.map(item => `<tr><td>${escapeHtml(item.observation_date)}</td><td>${escapeHtml(item.count_period.replace("_"," "))}</td><td>Checklist</td><td><button class="button small secondary view-checklist" data-checklist-id="${item.id}" type="button">Open</button></td></tr>`).join("") : '<tr><td colspan="4" class="empty-note">No checklists yet. Create one below.</td></tr>'}</tbody></table></div>
+      </article>
+      <article class="card span-12"><div class="eyebrow">New checklist</div><h2 style="margin-top:7px">Start a list of birds</h2>
+        <form id="new-checklist-form" class="auth-form">
+          <div class="field"><label for="checklist-period">Count period</label><select id="checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
+          <div class="field"><label for="checklist-date">Observation date</label><input id="checklist-date" name="observation_date" type="date" value="${escapeHtml(countYear?.count_date || "")}" required></div>
+          <button class="button" type="submit">Create checklist</button><p class="helper" id="checklist-message" role="status" aria-live="polite"></p>
+        </form>
+      </article>
+    </section>`;
+  document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
+  document.getElementById("new-checklist-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const message = document.getElementById("checklist-message");
+    message.textContent = "Creating checklist…";
+    const { data, error } = await supabase.from("checklists").insert({
+      submission_id: submissionId,
+      count_period: values.get("count_period"),
+      observation_date: values.get("observation_date")
+    }).select("id").single();
+    if (error) { message.textContent = error.message; return; }
+    await showChecklistObservations(data.id, submissionId, species);
+  });
+  document.querySelectorAll(".view-checklist").forEach(button => button.addEventListener("click", () => showChecklistObservations(button.dataset.checklistId, submissionId, species)));
+}
+
+async function showChecklistObservations(checklistId, submissionId, species) {
+  const supabase = window.cbcSupabase;
+  const { data: observations, error } = await supabase.from("observations")
+    .select("id,quantity,presence_only,feeder_observation,notes,species_id")
+    .eq("checklist_id", checklistId);
+  if (error) {
+    app.innerHTML = `<section class="card"><p class="empty-note">${escapeHtml(error.message)}</p><button class="button secondary" id="back-checklists" type="button">Back</button></section>`;
+    document.getElementById("back-checklists")?.addEventListener("click", () => openObservationEditor(submissionId));
+    return;
+  }
+  const speciesMap = new Map(species.map(item => [item.id, item.common_name]));
+  const rows = (observations || []).map(item => `<tr><td>${escapeHtml(speciesMap.get(item.species_id) || "Species")}</td><td>${item.presence_only ? "Presence only" : item.quantity}</td><td>${item.feeder_observation ? "Yes" : "No"}</td><td>${escapeHtml(item.notes || "")}</td></tr>`).join("");
+  const options = species.map(item => `<option value="${item.id}">${escapeHtml(item.common_name)}${item.scientific_name ? " — " + escapeHtml(item.scientific_name) : ""}</option>`).join("");
+  app.innerHTML = `
+    <section class="page-head"><div><div class="eyebrow">Checklist observations</div><h1>Add the birds you recorded.</h1><p class="lede">Add one species at a time. Use presence-only when a reliable count is unavailable.</p></div><span class="pill">Saved checklist</span></section>
+    <section class="grid">
+      <article class="card span-12"><div class="section-title"><h2>Recorded species</h2><button class="button secondary" id="back-checklists" type="button">Back to checklists</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Species</th><th>Quantity</th><th>Feeder</th><th>Notes</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="empty-note">No species added yet.</td></tr>'}</tbody></table></div>
+      </article>
+      <article class="card span-12"><div class="eyebrow">Add observation</div><h2 style="margin-top:7px">Species and count</h2>
+        ${species.length ? `<form id="observation-form" class="auth-form">
+          <div class="field"><label for="observation-species">Species</label><select id="observation-species" name="species_id" required><option value="">Choose a species</option>${options}</select></div>
+          <div class="field"><label for="observation-quantity">Number observed</label><input id="observation-quantity" name="quantity" type="number" min="0" step="1" value="1"></div>
+          <label class="check-row"><input type="checkbox" name="presence_only" id="presence-only"> Presence only (no numeric count)</label>
+          <label class="check-row"><input type="checkbox" name="feeder_observation"> Feeder observation</label>
+          <div class="field"><label for="observation-notes">Notes (optional)</label><textarea id="observation-notes" name="notes" rows="2"></textarea></div>
+          <button class="button" type="submit">Save observation</button><p class="helper" id="observation-message" role="status" aria-live="polite"></p>
+        </form>` : '<p class="empty-note">The species reference list is empty. The checklist is ready, but species must be loaded into the species table before observations can be entered.</p>'}
+      </article>
+    </section>`;
+  document.getElementById("back-checklists")?.addEventListener("click", () => openObservationEditor(submissionId));
+  const presence = document.getElementById("presence-only");
+  const quantity = document.getElementById("observation-quantity");
+  presence?.addEventListener("change", () => { quantity.disabled = presence.checked; quantity.required = !presence.checked; });
+  document.getElementById("observation-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const presenceOnly = values.get("presence_only") === "on";
+    const qty = Number(values.get("quantity"));
+    const message = document.getElementById("observation-message");
+    if (!presenceOnly && (!Number.isInteger(qty) || qty < 1)) { message.textContent = "Enter a whole-number count greater than zero, or choose presence only."; return; }
+    message.textContent = "Saving observation…";
+    const { error: saveError } = await supabase.from("observations").insert({
+      checklist_id: checklistId,
+      species_id: values.get("species_id"),
+      quantity: presenceOnly ? null : qty,
+      presence_only: presenceOnly,
+      feeder_observation: values.get("feeder_observation") === "on",
+      notes: String(values.get("notes") || "").trim() || null
+    });
+    if (saveError) { message.textContent = saveError.message; return; }
+    await showChecklistObservations(checklistId, submissionId, species);
+  });
+}
+
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, character => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
@@ -138,7 +248,7 @@ async function setupParticipantPortal() {
     app.innerHTML = `<section class="card"><p class="empty-note">Loading your participant dashboard…</p></section>`;
     const [profileResult, yearResult, areaResult, subareaResult, submissionResult] = await Promise.all([
       supabase.from("participants").select("id,display_name").eq("user_id", session.user.id).maybeSingle(),
-      supabase.from("count_years").select("id,year,count_name").eq("is_active", true).maybeSingle(),
+      supabase.from("count_years").select("id,year,count_name,count_date").eq("is_active", true).maybeSingle(),
       supabase.from("areas").select("id,count_year_id,name,sort_order").order("sort_order"),
       supabase.from("subareas").select("id,area_id,name,sort_order").order("sort_order"),
       supabase.from("submissions").select("id,party_id,submission_type,status,created_at").eq("submitted_by", session.user.id).order("created_at", { ascending: false })
@@ -165,6 +275,7 @@ async function setupParticipantPortal() {
       parties = partyResult.data || [];
     }
     app.innerHTML = participantSignedIn(session, profile, countYear, areas, subareas, submissions, parties);
+    document.querySelectorAll(".open-observations").forEach(button => button.addEventListener("click", () => openObservationEditor(button.dataset.submissionId, countYear)));
     const areaSelect = document.getElementById("area-select");
     const subareaSelect = document.getElementById("subarea-select");
     areaSelect?.addEventListener("change", () => {
