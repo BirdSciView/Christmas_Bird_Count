@@ -716,13 +716,30 @@ async function openCompilerSubmission(submissionId) {
         <td><button class="button small secondary compiler-save-observation" data-observation-id="${item.id}" type="button">Save</button></td>
       </tr>`).join("") : '<tr><td colspan="6" class="empty-note">No observations on this checklist.</td></tr>';
     return `
-      <article class="card span-12">
+      <article class="card span-12 compiler-checklist" data-checklist-id="${checklist.id}">
         <div class="section-title"><div><h2>${escapeHtml(checklist.observation_date)} · ${escapeHtml((checklist.count_period || "").replaceAll("_"," "))}</h2><span class="helper">${rows.length} observation(s)</span></div>
           ${checklist.source_url ? `<a href="${escapeHtml(checklist.source_url)}" target="_blank" rel="noopener noreferrer">Source checklist</a>` : ""}
         </div>
         <div class="table-wrap"><table><thead><tr><th>Species</th><th>Count</th><th>Presence only</th><th>Feeder</th><th>Notes</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
+        <details class="compiler-add-observation">
+          <summary class="button secondary small">Add species observation</summary>
+          <form class="auth-form compiler-observation-form" data-checklist-id="${checklist.id}">
+            <div class="field"><label>Species name</label><input class="compiler-species-search" type="search" autocomplete="off" placeholder="e.g. Northern Cardinal" required><span class="helper compiler-species-help">Ontario taxa shown by default. Enter at least 2 letters.</span></div>
+            <label class="check-row"><input class="compiler-include-unusual" type="checkbox"> Include unusual and out-of-region taxa</label>
+            <div class="field"><label>Select species</label><select class="compiler-species-select" name="species_id" required disabled><option value="">Search for a species first</option></select></div>
+            <div class="observation-controls">
+              <div class="field"><label>Exact number observed</label><input class="compiler-new-quantity" name="quantity" type="number" min="1" step="1" value="1"></div>
+              <label class="check-row observation-check"><input class="compiler-new-presence" name="presence_only" type="checkbox"> Presence only</label>
+              <label class="check-row observation-check"><input name="feeder_observation" type="checkbox"> Feeder observation</label>
+            </div>
+            <div class="field"><label>Notes (optional)</label><textarea name="notes" rows="2" placeholder="Add any useful details…"></textarea></div>
+            <button class="button" type="submit">Add to checklist</button><p class="helper compiler-add-message" role="status" aria-live="polite"></p>
+          </form>
+        </details>
       </article>`;
   }).join("");
+  const activeYearResult = await supabase.from("count_years").select("count_date").eq("is_active", true).maybeSingle();
+  const defaultChecklistDate = activeYearResult.data?.count_date || "";
   app.innerHTML = `
     <section class="page-head"><div><div class="eyebrow">Compiler review · ${escapeHtml(submission.status)}</div><h1>Submission details.</h1><p class="lede">Review the source records and make corrections where needed. Changes are saved to the database.</p></div><span class="pill">Compiler tools</span></section>
     <section class="grid">
@@ -731,9 +748,97 @@ async function openCompilerSubmission(submissionId) {
         <div class="actions"><button class="button secondary" id="save-compiler-notes" type="button">Save compiler notes</button><span class="helper" id="compiler-detail-message" role="status" aria-live="polite"></span></div>
         ${submission.status === "pending" ? '<div class="divider"></div><h3>Review decision</h3><p class="helper">Approve this submission when its records are ready for the official count, or return it to the participant as a draft for further work.</p><div class="actions"><button class="button" id="approve-submission" type="button">Approve submission</button><button class="button secondary" id="return-submission" type="button">Return to participant</button></div>' : submission.status === "approved" ? '<p class="helper">This submission is approved and can contribute to official totals.</p>' : '<p class="helper">This submission is not currently awaiting review.</p>'}
       </article>
+      <article class="card span-12">
+        <div class="eyebrow">Compiler entry</div><h2 style="margin-top:7px">Create a new checklist</h2>
+        <p class="helper">Add a separate count-day or count-week list to this submission.</p>
+        ${submission.status === "approved" ? '<p class="helper"><strong>Note:</strong> This submission is already approved. A new checklist and its observations will be included in public totals as soon as they are saved.</p>' : ""}
+        <form id="compiler-new-checklist-form" class="auth-form">
+          <div class="field"><label for="compiler-checklist-period">Count period</label><select id="compiler-checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
+          <div class="field"><label for="compiler-checklist-date">Observation date</label><input id="compiler-checklist-date" name="observation_date" type="date" value="${escapeHtml(defaultChecklistDate)}" required></div>
+          <div class="field"><label for="compiler-checklist-source">Source checklist URL (optional)</label><input id="compiler-checklist-source" name="source_url" type="url" placeholder="https://…"></div>
+          <button class="button" type="submit">Create checklist</button><p class="helper" id="compiler-checklist-message" role="status" aria-live="polite"></p>
+        </form>
+      </article>
       ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
     </section>`;
   document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+  document.getElementById("compiler-new-checklist-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const message = document.getElementById("compiler-checklist-message");
+    message.textContent = "Creating checklist…";
+    const { error } = await supabase.from("checklists").insert({
+      submission_id: submissionId,
+      count_period: values.get("count_period"),
+      observation_date: values.get("observation_date"),
+      source_url: String(values.get("source_url") || "").trim() || null
+    });
+    if (error) { message.textContent = error.message; return; }
+    await openCompilerSubmission(submissionId);
+  });
+  document.querySelectorAll(".compiler-observation-form").forEach(form => {
+    const search = form.querySelector(".compiler-species-search");
+    const select = form.querySelector(".compiler-species-select");
+    const includeUnusual = form.querySelector(".compiler-include-unusual");
+    const help = form.querySelector(".compiler-species-help");
+    let sequence = 0;
+    async function searchSpecies() {
+      const term = search.value.trim();
+      const current = ++sequence;
+      if (term.length < 2) {
+        select.innerHTML = '<option value="">Enter at least 2 letters</option>';
+        select.disabled = true;
+        help.textContent = "Ontario taxa shown by default. Enter at least 2 letters.";
+        return;
+      }
+      help.textContent = "Searching…";
+      select.disabled = true;
+      let query = supabase.from("species").select("id,common_name,scientific_name,ebird_code")
+        .eq("is_active", true).ilike("common_name", `%${term.replace(/[%_]/g, "")}%`)
+        .order("common_name").limit(50);
+      if (!includeUnusual.checked) query = query.eq("is_ontario", true);
+      const { data, error } = await query;
+      if (current !== sequence) return;
+      if (error) { help.textContent = "Search failed: " + error.message; return; }
+      const matches = data || [];
+      select.innerHTML = matches.length
+        ? '<option value="">Choose the matching species</option>' + matches.map(item => `<option value="${item.id}">${escapeHtml(item.common_name)}${item.scientific_name ? " — " + escapeHtml(item.scientific_name) : ""}</option>`).join("")
+        : '<option value="">No matching taxa found</option>';
+      select.disabled = matches.length === 0;
+      help.textContent = matches.length ? `${matches.length} match(es) shown. ${includeUnusual.checked ? "Full taxonomy" : "Ontario taxa"}.` : "No matches. Try another spelling or enable expanded search.";
+    }
+    search.addEventListener("input", searchSpecies);
+    includeUnusual.addEventListener("change", searchSpecies);
+    const presence = form.querySelector(".compiler-new-presence");
+    const quantity = form.querySelector(".compiler-new-quantity");
+    presence.addEventListener("change", () => {
+      quantity.disabled = presence.checked;
+      quantity.required = !presence.checked;
+    });
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const values = new FormData(form);
+      const presenceOnly = values.get("presence_only") === "on";
+      const count = Number(values.get("quantity"));
+      const message = form.querySelector(".compiler-add-message");
+      if (!presenceOnly && (!Number.isInteger(count) || count < 1)) {
+        message.textContent = "Enter a whole-number count greater than zero, or choose presence only.";
+        return;
+      }
+      if (!values.get("species_id")) { message.textContent = "Choose a species first."; return; }
+      message.textContent = "Saving observation…";
+      const { error } = await supabase.from("observations").insert({
+        checklist_id: form.dataset.checklistId,
+        species_id: values.get("species_id"),
+        quantity: presenceOnly ? null : count,
+        presence_only: presenceOnly,
+        feeder_observation: values.get("feeder_observation") === "on",
+        notes: String(values.get("notes") || "").trim() || null
+      });
+      if (error) { message.textContent = error.message; return; }
+      await openCompilerSubmission(submissionId);
+    });
+  });
   document.getElementById("save-compiler-notes")?.addEventListener("click", async () => {
     const message = document.getElementById("compiler-detail-message");
     message.textContent = "Saving…";
