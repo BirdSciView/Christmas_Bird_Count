@@ -82,21 +82,42 @@ function submitPage() {
     </section>`;
 }
 
-function participantSignedIn(session) {
+function participantSignedIn(session, profile, countYear, areas, subareas, submissions, parties) {
   const email = session?.user?.email || "your account";
+  const areaOptions = areas.map(area => `<option value="${area.id}">${escapeHtml(area.name)}</option>`).join("");
+  const partyMap = new Map(parties.map(party => [party.id, party]));
+  const areaMap = new Map(areas.map(area => [area.id, area.name]));
+  const subareaMap = new Map(subareas.map(subarea => [subarea.id, subarea.name]));
+  const submissionRows = submissions.length ? submissions.map(item => {
+    const party = partyMap.get(item.party_id);
+    const location = party ? [areaMap.get(party.area_id), subareaMap.get(party.subarea_id)].filter(Boolean).join(" · ") : "Count area";
+    const label = party?.party_name || location || "Count submission";
+    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml(item.submission_type.replace("_", " "))}</td><td><span class="status">${escapeHtml(item.status)}</span></td><td>${new Date(item.created_at).toLocaleDateString()}</td></tr>`;
+  }).join("") : `<tr><td colspan="4" class="empty-note">You don't have any submissions yet. Start one below.</td></tr>`;
   return `
     <section class="page-head"><div><div class="eyebrow">Participant portal</div><h1>Welcome to the count.</h1><p class="lede">You're signed in as ${escapeHtml(email)}.</p></div><span class="pill"><span class="dot"></span> Signed in</span></section>
     <section class="grid">
       <article class="card span-8">
-        <h2>Your submissions</h2>
-        <p class="empty-note">Your participant account is connected. The next step is to connect the area selector, party details, observations, and effort form to your saved drafts.</p>
-        <div class="callout">You can safely sign out for now. No observations have been submitted.</div>
+        <div class="section-title"><h2>Your submissions</h2><span class="helper">${submissions.length} saved</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Party / area</th><th>Type</th><th>Status</th><th>Created</th></tr></thead><tbody>${submissionRows}</tbody></table></div>
+        <div class="callout">Drafts are private to your account and can be completed later. They are not included in public results.</div>
       </article>
       <article class="card span-4">
-        <div class="eyebrow">Account</div><h2 style="margin-top:7px">You're signed in</h2>
+        <div class="eyebrow">Account</div><h2 style="margin-top:7px">${escapeHtml(profile?.display_name || "Participant")}</h2>
         <p class="helper">${escapeHtml(email)}</p>
         <button class="button secondary" id="signout-button" type="button">Sign out</button>
         <p class="helper" id="signout-message" role="status" aria-live="polite"></p>
+      </article>
+      <article class="card span-12">
+        <div class="eyebrow">New submission</div><h2 style="margin-top:7px">Start a count submission</h2>
+        <p class="empty-note">${countYear ? `For ${escapeHtml(countYear.count_name || String(countYear.year))}. Choose the area and subarea where your party counted.` : "There is no active count year configured yet."}</p>
+        <form id="new-submission-form" class="auth-form">
+          <div class="field"><label for="party-name">Party name (optional)</label><input id="party-name" name="party_name" placeholder="e.g. Riverside morning team"></div>
+          <div class="field"><label for="area-select">Count area</label><select id="area-select" name="area_id" required><option value="">Choose an area</option>${areaOptions}</select></div>
+          <div class="field"><label for="subarea-select">Subarea</label><select id="subarea-select" name="subarea_id" required disabled><option value="">Choose an area first</option></select></div>
+          <button class="button" type="submit" ${!countYear || !areas.length || !profile ? "disabled" : ""}>Create saved draft</button>
+          <p class="helper" id="new-submission-message" role="status" aria-live="polite"></p>
+        </form>
       </article>
     </section>`;
 }
@@ -111,11 +132,83 @@ let authListenerInstalled = false;
 
 async function setupParticipantPortal() {
   if (!window.cbcSupabase) return;
-  const { data: { session } } = await window.cbcSupabase.auth.getSession();
+  const supabase = window.cbcSupabase;
+  const { data: { session } } = await supabase.auth.getSession();
   if (session) {
-    app.innerHTML = participantSignedIn(session);
+    app.innerHTML = `<section class="card"><p class="empty-note">Loading your participant dashboard…</p></section>`;
+    const [profileResult, yearResult, areaResult, subareaResult, submissionResult] = await Promise.all([
+      supabase.from("participants").select("id,display_name").eq("user_id", session.user.id).maybeSingle(),
+      supabase.from("count_years").select("id,year,count_name").eq("is_active", true).maybeSingle(),
+      supabase.from("areas").select("id,count_year_id,name,sort_order").order("sort_order"),
+      supabase.from("subareas").select("id,area_id,name,sort_order").order("sort_order"),
+      supabase.from("submissions").select("id,party_id,submission_type,status,created_at").eq("submitted_by", session.user.id).order("created_at", { ascending: false })
+    ]);
+    const failure = [profileResult, yearResult, areaResult, subareaResult, submissionResult].find(result => result.error);
+    if (failure) {
+      app.innerHTML = `<section class="card"><h2>Couldn't load your dashboard</h2><p class="empty-note">${escapeHtml(failure.error.message)}</p><button class="button secondary" id="dashboard-retry" type="button">Try again</button></section>`;
+      document.getElementById("dashboard-retry")?.addEventListener("click", setupParticipantPortal);
+      return;
+    }
+    const profile = profileResult.data;
+    const countYear = yearResult.data;
+    const areas = (areaResult.data || []).filter(area => !countYear || area.count_year_id === countYear.id);
+    const subareas = subareaResult.data || [];
+    const submissions = submissionResult.data || [];
+    const partyIds = [...new Set(submissions.map(item => item.party_id))];
+    let parties = [];
+    if (partyIds.length) {
+      const partyResult = await supabase.from("parties").select("id,party_name,area_id,subarea_id").in("id", partyIds);
+      if (partyResult.error) {
+        app.innerHTML = `<section class="card"><h2>Couldn't load your parties</h2><p class="empty-note">${escapeHtml(partyResult.error.message)}</p></section>`;
+        return;
+      }
+      parties = partyResult.data || [];
+    }
+    app.innerHTML = participantSignedIn(session, profile, countYear, areas, subareas, submissions, parties);
+    const areaSelect = document.getElementById("area-select");
+    const subareaSelect = document.getElementById("subarea-select");
+    areaSelect?.addEventListener("change", () => {
+      const matching = subareas.filter(item => item.area_id === areaSelect.value);
+      subareaSelect.innerHTML = '<option value="">Choose a subarea</option>' + matching.map(item => `<option value="${item.id}">${escapeHtml(item.name)}</option>`).join("");
+      subareaSelect.disabled = matching.length === 0;
+    });
+    document.getElementById("new-submission-form")?.addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const message = document.getElementById("new-submission-message");
+      const values = new FormData(form);
+      const areaId = values.get("area_id");
+      const subareaId = values.get("subarea_id");
+      if (!profile || !countYear || !areaId || !subareaId) {
+        message.textContent = "Please choose an area and subarea.";
+        return;
+      }
+      message.textContent = "Creating your saved draft…";
+      const { data: party, error: partyError } = await supabase.from("parties").insert({
+        count_year_id: countYear.id,
+        area_id: areaId,
+        subarea_id: subareaId,
+        party_name: String(values.get("party_name") || "").trim() || null,
+        leader_id: profile.id
+      }).select("id").single();
+      if (partyError) {
+        message.textContent = partyError.message;
+        return;
+      }
+      const { error: submissionError } = await supabase.from("submissions").insert({
+        party_id: party.id,
+        submitted_by: session.user.id,
+        submission_type: "manual",
+        status: "draft"
+      });
+      if (submissionError) {
+        message.textContent = "The party was created, but the draft could not be saved: " + submissionError.message;
+        return;
+      }
+      await setupParticipantPortal();
+    });
     document.getElementById("signout-button")?.addEventListener("click", async () => {
-      const { error } = await window.cbcSupabase.auth.signOut();
+      const { error } = await supabase.auth.signOut();
       const message = document.getElementById("signout-message");
       if (error) message.textContent = error.message;
       else setupParticipantPortal();
@@ -128,7 +221,7 @@ async function setupParticipantPortal() {
       const message = document.getElementById("signin-message");
       const values = new FormData(form);
       message.textContent = "Signing in…";
-      const { error } = await window.cbcSupabase.auth.signInWithPassword({
+      const { error } = await supabase.auth.signInWithPassword({
         email: values.get("email"),
         password: values.get("password")
       });
@@ -141,7 +234,7 @@ async function setupParticipantPortal() {
       const message = document.getElementById("signup-message");
       const values = new FormData(form);
       message.textContent = "Creating your account…";
-      const { data, error } = await window.cbcSupabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email: values.get("email"),
         password: values.get("password"),
         options: { data: { display_name: values.get("name").trim() } }
@@ -160,7 +253,7 @@ async function setupParticipantPortal() {
       const values = new FormData(event.currentTarget);
       const message = document.getElementById("reset-message");
       message.textContent = "Sending reset link…";
-      const { error } = await window.cbcSupabase.auth.resetPasswordForEmail(values.get("email"), {
+      const { error } = await supabase.auth.resetPasswordForEmail(values.get("email"), {
         redirectTo: window.location.origin + window.location.pathname + "#/submit"
       });
       message.textContent = error ? error.message : "If an account exists for that email, a password reset link has been sent.";
