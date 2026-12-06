@@ -302,24 +302,32 @@ async function showChecklistObservations(checklistId, submissionId) {
     <div class="observation-row"><div class="observation-name"><strong>${escapeHtml(speciesMap.get(item.species_id) || "Species")}</strong>
       <span class="helper">${item.presence_only ? "Presence only" : "Count: " + Number(item.quantity || 0).toLocaleString()}${item.feeder_observation ? " · Feeder" : ""}</span>
       ${item.notes ? `<span class="observation-note">${escapeHtml(item.notes)}</span>` : ""}</div></div>`).join("");
+    <div class="observation-row"><div class="observation-name"><strong>${escapeHtml(speciesMap.get(item.species_id) || "Species")}</strong>
+      <span class="helper">${item.presence_only ? "Presence only" : "Count: " + Number(item.quantity || 0).toLocaleString()}${item.feeder_observation ? " · Feeder" : ""}</span>
+      ${item.notes ? `<span class="observation-note">${escapeHtml(item.notes)}</span>` : ""}</div></div>`).join("");
  
   app.innerHTML = `
-    <section class="page-head"><div><div class="eyebrow">Checklist observations</div><h1>Add the birds you recorded.</h1><p class="lede">Add one species at a time. Use presence-only when a reliable count is unavailable.</p></div><span class="pill">Saved checklist</span></section>
-    <section class="grid">
-      <article class="card span-12"><div class="section-title"><h2>Recorded species</h2><button class="button secondary" id="back-checklists" type="button">Back to checklists</button></div>
-        <div class="table-wrap"><table><thead><tr><th>Species</th><th>Quantity</th><th>Feeder</th><th>Notes</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="empty-note">No species added yet.</td></tr>'}</tbody></table></div>
-      </article>
-      <article class="card span-12"><div class="eyebrow">Add observation</div><h2 style="margin-top:7px">Species and count</h2>
-        <form id="observation-form" class="auth-form">
-          <div class="field"><label for="species-search">Find a species</label><input id="species-search" type="search" autocomplete="off" placeholder="Start typing a bird name…" required><span class="helper" id="species-search-help">Ontario taxa are shown by default. Enter at least 2 letters to search.</span></div>
+    <section class="page-head observation-heading"><div><div class="eyebrow">Participant portal · checklist</div><h1>Add observations.</h1><p class="lede">Search Ontario species, enter an exact count, and keep presence-only and feeder records distinct.</p></div><span class="pill">Saved checklist</span></section>
+    <section class="grid observation-grid">
+      <article class="card span-12 observation-entry-card">
+        <div class="eyebrow">New observation</div><h2 style="margin-top:7px">Find a species</h2>
+        <form id="observation-form" class="auth-form observation-form">
+          <div class="field"><label for="species-search">Species name</label><input id="species-search" type="search" autocomplete="off" placeholder="e.g. Northern Cardinal" required><span class="helper" id="species-search-help">Ontario taxa are shown by default. Enter at least 2 letters to search.</span></div>
           <label class="check-row"><input type="checkbox" id="include-unusual"> Include unusual and out-of-region taxa</label>
-          <div class="field"><label for="observation-species">Matching species</label><select id="observation-species" name="species_id" required disabled><option value="">Search for a species first</option></select></div>
-          <div class="field"><label for="observation-quantity">Number observed</label><input id="observation-quantity" name="quantity" type="number" min="1" step="1" value="1"></div>
-          <label class="check-row"><input type="checkbox" name="presence_only" id="presence-only"> Presence only (no numeric count)</label>
-          <label class="check-row"><input type="checkbox" name="feeder_observation"> Feeder observation</label>
-          <div class="field"><label for="observation-notes">Notes (optional)</label><textarea id="observation-notes" name="notes" rows="2"></textarea></div>
-          <button class="button" type="submit">Save observation</button><p class="helper" id="observation-message" role="status" aria-live="polite"></p>
+          <div class="field"><label for="observation-species">Select species</label><select id="observation-species" name="species_id" required disabled><option value="">Search for a species first</option></select></div>
+          <div class="observation-controls">
+            <div class="field"><label for="observation-quantity">Exact number observed</label><input id="observation-quantity" name="quantity" type="number" min="1" step="1" value="1" inputmode="numeric"></div>
+            <label class="check-row observation-check"><input type="checkbox" name="presence_only" id="presence-only"> Presence only (no count)</label>
+            <label class="check-row observation-check"><input type="checkbox" name="feeder_observation"> Feeder observation</label>
+          </div>
+          <div class="field"><label for="observation-notes">Notes (optional)</label><textarea id="observation-notes" name="notes" rows="2" placeholder="Add any useful details…"></textarea></div>
+          <button class="button" type="submit">Add to checklist</button><p class="helper" id="observation-message" role="status" aria-live="polite"></p>
         </form>
+      </article>
+      <article class="card span-12 observation-list-card">
+        <div class="section-title"><div><div class="eyebrow">Your saved records</div><h2 style="margin-top:6px">Current checklist</h2></div><span class="helper">${(observations || []).length} observation(s)</span></div>
+        <div class="observation-list">${rows || '<p class="empty-note">No species added yet. Search above to add your first observation.</p>'}</div>
+        <div class="actions"><button class="button secondary" id="back-checklists" type="button">Back to checklists</button></div>
       </article>
     </section>`;
   document.getElementById("back-checklists")?.addEventListener("click", () => openObservationEditor(submissionId));
