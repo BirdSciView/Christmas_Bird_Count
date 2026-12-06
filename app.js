@@ -5,11 +5,11 @@ const menuToggle = document.getElementById("menu-toggle");
 
 function resultsPage() {
   return `
-    <section class="page-head">
-      <div><div class="eyebrow">Cambridge Christmas Bird Count</div><h1>Winter birds, counted together.</h1><p class="lede">A shared record of the birds, people, and effort that make this annual count possible.</p></div>
+    <section class="page-head results-heading">
+      <div><div class="eyebrow">Cambridge Christmas Bird Count</div><h1>Count results.</h1><p class="lede">A shared record of the birds and count effort across our circle.</p></div>
       <span class="pill"><span class="dot"></span> Live count results</span>
     </section>
-    <section class="grid" id="public-results">
+    <section class="grid results-grid" id="public-results">
       <article class="card span-12"><p class="empty-note">Loading approved count results…</p></article>
     </section>`;
 }
@@ -126,7 +126,7 @@ async function setupPublicResults() {
   host.innerHTML = `
     <article class="card span-12">
       <div class="section-title"><div><div class="eyebrow">The count at a glance</div><h2 style="margin-top:6px">${escapeHtml(year.count_name || String(year.year))} totals</h2></div><span class="helper">Approved records only</span></div>
-      <div class="stat-row">
+      <div class="stat-row results-stats">
         <div class="stat"><div class="metric">${birdTotal.toLocaleString()}</div><div class="metric-label">Birds recorded</div><div class="metric-note">Count-day numeric totals</div></div>
         <div class="stat"><div class="metric">${speciesTotal}</div><div class="metric-label">Species observed</div><div class="metric-note">Includes presence-only records</div></div>
         <div class="stat"><div class="metric">${reportingParties}</div><div class="metric-label">Reporting parties</div><div class="metric-note">With approved submissions</div></div>
@@ -134,14 +134,14 @@ async function setupPublicResults() {
       </div>
       ${presenceOnlyRecords ? `<p class="helper">${presenceOnlyRecords} presence-only record(s) are included in species totals but not bird totals.</p>` : ""}
     </article>
-    <article class="card span-7"><div class="section-title"><h2>Most-reported species</h2><span class="helper">Count-day totals</span></div><div class="bar-list">${speciesHtml}</div></article>
-    <article class="card span-5">
-      <div class="eyebrow">Participation</div><h2 style="margin-top:7px">Every observation adds up.</h2>
+    <article class="card span-12 results-leaderboard"><div class="section-title"><h2>Most-reported species</h2><span class="helper">Count-day totals</span></div><div class="bar-list">${speciesHtml}</div></article>
+    <article class="card span-12 results-notes">
+      <div class="eyebrow">Count notes</div><h2 style="margin-top:7px">Every observation adds up.</h2>
       <p class="empty-note">Only compiler-approved count-day records contribute to these totals. Count-week checklists are kept separate and are not included here.</p>
       <div class="callout">${countWeekRecords} count-week checklist(s) are on file and excluded from the count-day figures. Feeder counts use the highest recorded count per species and party.</div>
       <div class="actions"><a class="button" href="#/submit">Submit observations</a></div>
     </article>
-    <article class="card span-12">
+    <article class="card span-12 results-area-summary">
       <div class="section-title"><h2>Area summary</h2><span class="helper">Approved count-day records</span></div>
       <div class="table-wrap"><table><thead><tr><th>Area</th><th>Species</th><th>Birds</th><th>Reporting parties</th></tr></thead><tbody>${areaRows || '<tr><td colspan="4" class="empty-note">No areas are configured.</td></tr>'}</tbody></table></div>
     </article>`;
