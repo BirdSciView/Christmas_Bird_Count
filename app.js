@@ -141,7 +141,8 @@ async function checkDatabaseConnection() {
     status.setAttribute("data-state", "error");
   }
 }
-\nwindow.addEventListener("hashchange", render);
+
+window.addEventListener("hashchange", render);
 menuToggle.addEventListener("click", () => {
   const open = nav.classList.toggle("open");
   menuToggle.setAttribute("aria-expanded", String(open));
