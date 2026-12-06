@@ -92,7 +92,7 @@ function participantSignedIn(session, profile, countYear, areas, subareas, submi
     const party = partyMap.get(item.party_id);
     const location = party ? [areaMap.get(party.area_id), subareaMap.get(party.subarea_id)].filter(Boolean).join(" · ") : "Count area";
     const label = party?.party_name || location || "Count submission";
-    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml(item.submission_type.replace("_", " "))}</td><td><span class="status">${escapeHtml(item.status)}</span></td><td>${new Date(item.created_at).toLocaleDateString()}</td><td><button class="button small secondary open-observations" data-submission-id="${item.id}" type="button" ${item.status !== "draft" ? "disabled" : ""}>Enter observations</button></td></tr>`;
+    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml(item.submission_type.replace("_", " "))}</td><td><span class="status">${escapeHtml(item.status)}</span></td><td>${new Date(item.created_at).toLocaleDateString()}</td><td>${item.status === "draft" ? `<div class="actions"><button class="button small secondary open-observations" data-submission-id="${item.id}" type="button">Enter observations</button><button class="button small submit-review" data-submission-id="${item.id}" type="button">Submit for review</button></div><span class="helper" id="submit-message-${item.id}" role="status" aria-live="polite"></span>` : `<span class="helper">Editing locked while under review</span>`}</td></tr>`;
   }).join("") : `<tr><td colspan="4" class="empty-note">You don't have any submissions yet. Start one below.</td></tr>`;
   return `
     <section class="page-head"><div><div class="eyebrow">Participant portal</div><h1>Welcome to the count.</h1><p class="lede">You're signed in as ${escapeHtml(email)}.</p></div><span class="pill"><span class="dot"></span> Signed in</span></section>
@@ -326,6 +326,40 @@ async function setupParticipantPortal() {
     }
     app.innerHTML = participantSignedIn(session, profile, countYear, areas, subareas, submissions, parties);
     document.querySelectorAll(".open-observations").forEach(button => button.addEventListener("click", () => openObservationEditor(button.dataset.submissionId, countYear)));
+    document.querySelectorAll(".submit-review").forEach(button => button.addEventListener("click", async () => {
+      const submissionId = button.dataset.submissionId;
+      const message = document.getElementById("submit-message-" + submissionId);
+      if (!window.confirm("Submit this draft to the count compiler? You will not be able to edit it unless the compiler returns it for clarification.")) return;
+      button.disabled = true;
+      message.textContent = "Checking your checklists…";
+      const { data: checklists, error: checklistError } = await supabase.from("checklists")
+        .select("id").eq("submission_id", submissionId);
+      if (checklistError) {
+        message.textContent = checklistError.message;
+        button.disabled = false;
+        return;
+      }
+      if (!checklists || checklists.length === 0) {
+        message.textContent = "Please create at least one checklist before submitting.";
+        button.disabled = false;
+        return;
+      }
+      message.textContent = "Submitting for compiler review…";
+      const { data: updated, error: updateError } = await supabase.from("submissions")
+        .update({status: "pending"}).eq("id", submissionId).eq("status", "draft")
+        .select("id,status").maybeSingle();
+      if (updateError) {
+        message.textContent = updateError.message;
+        button.disabled = false;
+        return;
+      }
+      if (!updated) {
+        message.textContent = "This draft is no longer editable. Refreshing your submissions…";
+        await setupParticipantPortal();
+        return;
+      }
+      await setupParticipantPortal();
+    }));
     const areaSelect = document.getElementById("area-select");
     const subareaSelect = document.getElementById("subarea-select");
     areaSelect?.addEventListener("change", () => {
