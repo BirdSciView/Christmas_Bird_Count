@@ -112,9 +112,40 @@ function render() {
     document.getElementById("form-message").textContent = "Preview only — no information has been saved. Database-backed drafts will be added in the next phase.";
   });
 }
-window.addEventListener("hashchange", render);
+
+
+async function checkDatabaseConnection() {
+  const status = document.getElementById("connection-status");
+  if (!status) return;
+  if (!window.cbcSupabase) {
+    status.textContent = "Database connection unavailable";
+    status.setAttribute("data-state", "error");
+    return;
+  }
+  status.textContent = "Checking database…";
+  try {
+    const { data, error } = await window.cbcSupabase
+      .from("count_years")
+      .select("year,count_name")
+      .eq("is_active", true)
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    status.textContent = data
+      ? `Database connected · ${data.count_name || data.year}`
+      : "Database connected · no active count year found";
+    status.setAttribute("data-state", "ok");
+  } catch (error) {
+    console.error("CBC database connection check failed:", error);
+    status.textContent = "Database check failed · review Supabase access settings";
+    status.setAttribute("data-state", "error");
+  }
+}
+\nwindow.addEventListener("hashchange", render);
 menuToggle.addEventListener("click", () => {
   const open = nav.classList.toggle("open");
   menuToggle.setAttribute("aria-expanded", String(open));
 });
 render();
+
+checkDatabaseConnection();
