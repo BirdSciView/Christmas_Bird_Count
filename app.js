@@ -166,22 +166,6 @@ async function setupParticipantPortal() {
       message.textContent = error ? error.message : "If an account exists for that email, a password reset link has been sent.";
     });
   }
-  if (!authListenerInstalled) {
-    window.cbcSupabase.auth.onAuthStateChange((_event, session) => {
-      if ((location.hash.replace(/^#\\/?/, "") || "results") === "submit") {
-        if (session) {
-          app.innerHTML = participantSignedIn(session);
-          document.getElementById("signout-button")?.addEventListener("click", async () => {
-            await window.cbcSupabase.auth.signOut();
-            setupParticipantPortal();
-          });
-        } else {
-          setupParticipantPortal();
-        }
-      }
-    });
-    authListenerInstalled = true;
-  }
 }
 
 function adminPage() {
