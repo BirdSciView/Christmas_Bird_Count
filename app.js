@@ -704,7 +704,7 @@ async function openCompilerSubmission(submissionId) {
   };
   const durationFromInput = value => {
     if (!value) return null;
-    const match = String(value).trim().match(/^(\\d{1,3}):([0-5]\\d)$/);
+    const match = String(value).trim().match(/^(\d{1,3}):([0-5]\d)$/);
     return match ? Number(match[1]) + Number(match[2]) / 60 : NaN;
   };
   const checklists = checklistResult.data || [];
