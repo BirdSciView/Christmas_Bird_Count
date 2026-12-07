@@ -939,6 +939,17 @@ async function openCompilerSubmission(submissionId) {
         </form>
       </article>
       <article class="card span-12">
+        <div class="eyebrow">eBird import</div><h2 style="margin-top:7px">Import an eBird checklist</h2>
+        <p class="helper">Enter the checklist ID from its eBird URL. Imported records are added to this submission for compiler review. Unmatched species are reported and must be added manually.</p>
+        <form id="compiler-ebird-import-form" class="auth-form">
+          <div class="field"><label for="compiler-ebird-id">eBird checklist ID</label><input id="compiler-ebird-id" name="checklist_id" type="text" placeholder="S123456789" pattern="S[0-9]{5,15}" required></div>
+          <div class="field"><label for="compiler-ebird-period">Count period</label><select id="compiler-ebird-period" name="count_period"><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
+          <div class="field"><label for="compiler-ebird-date">Observation date</label><input id="compiler-ebird-date" name="observation_date" type="date" value="${escapeHtml(defaultChecklistDate)}" required></div>
+          <button class="button" type="submit" ${submission.status === "approved" ? "disabled" : ""}>Retrieve and import checklist</button>
+          <p class="helper" id="compiler-ebird-message" role="status" aria-live="polite">${submission.status === "approved" ? "This submission is approved. Create or select an unapproved submission before importing." : ""}</p>
+        </form>
+      </article>
+      <article class="card span-12">
         <div class="eyebrow">Compiler entry</div><h2 style="margin-top:7px">Create a new checklist</h2>
         <p class="helper">Add a separate count-day or count-week list to this submission.</p>
         ${submission.status === "approved" ? '<p class="helper"><strong>Note:</strong> This submission is already approved. A new checklist and its observations will be included in public totals as soon as they are saved.</p>' : ""}
@@ -999,6 +1010,95 @@ async function openCompilerSubmission(submissionId) {
       return;
     }
     message.textContent = "Reporting-party effort saved.";
+  });
+  document.getElementById("compiler-ebird-import-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const message = document.getElementById("compiler-ebird-message");
+    if (submission.status === "approved") {
+      message.textContent = "Imports are disabled for approved submissions.";
+      return;
+    }
+    const checklistId = String(values.get("checklist_id") || "").trim().toUpperCase();
+    const observationDate = String(values.get("observation_date") || "");
+    if (!/^S\\d{5,15}$/.test(checklistId)) {
+      message.textContent = "Enter a valid eBird checklist ID beginning with S.";
+      return;
+    }
+    if (!observationDate) {
+      message.textContent = "Choose the checklist observation date.";
+      return;
+    }
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    message.textContent = "Retrieving checklist from eBird…";
+    try {
+      const { data, error } = await supabase.functions.invoke("ebird-checklist", {
+        body: { checklistId }
+      });
+      if (error) throw new Error(error.message || "The eBird request failed.");
+      if (data?.error) throw new Error(data.error);
+      const imported = data?.checklist;
+      if (!imported || !Array.isArray(imported.observations)) {
+        throw new Error("eBird returned an unexpected checklist format.");
+      }
+      if (imported.subId && imported.subId !== checklistId) {
+        throw new Error("The returned checklist ID did not match the requested ID.");
+      }
+      const codes = [...new Set(imported.observations.map(item => item.speciesCode).filter(Boolean))];
+      if (!codes.length) throw new Error("This checklist contains no importable species records.");
+      message.textContent = "Matching eBird species to the CBC checklist…";
+      const { data: matchedSpecies, error: speciesError } = await supabase
+        .from("species").select("id,ebird_code,common_name").in("ebird_code", codes);
+      if (speciesError) throw new Error(speciesError.message);
+      const speciesMap = new Map((matchedSpecies || []).map(item => [item.ebird_code, item]));
+      const matched = imported.observations.filter(item => speciesMap.has(item.speciesCode));
+      const unmatched = imported.observations.filter(item => !speciesMap.has(item.speciesCode));
+      if (!matched.length) {
+        throw new Error("None of the eBird species codes matched the CBC species list. No checklist was created.");
+      }
+      const sourceUrl = "https://ebird.org/checklist/" + encodeURIComponent(checklistId);
+      message.textContent = "Creating the CBC checklist…";
+      const { data: newChecklist, error: checklistError } = await supabase
+        .from("checklists").insert({
+          submission_id: submissionId,
+          count_period: values.get("count_period"),
+          observation_date: observationDate,
+          source_url: sourceUrl
+        }).select("id").single();
+      if (checklistError) throw new Error(checklistError.message);
+      const records = matched.map(item => {
+        const speciesRecord = speciesMap.get(item.speciesCode);
+        const rawCount = item.howMany;
+        const parsedCount = rawCount === null || rawCount === undefined || rawCount === ""
+          ? NaN : Number(rawCount);
+        const exactCount = Number.isInteger(parsedCount) && parsedCount > 0;
+        return {
+          checklist_id: newChecklist.id,
+          species_id: speciesRecord.id,
+          quantity: exactCount ? parsedCount : null,
+          presence_only: !exactCount,
+          feeder_observation: false,
+          notes: !exactCount && rawCount !== null && rawCount !== undefined
+            ? "eBird count requires compiler review: " + String(rawCount)
+            : null
+        };
+      });
+      const { error: insertError } = await supabase.from("observations").insert(records);
+      if (insertError) {
+        throw new Error("The checklist was created, but its observations could not be saved: " + insertError.message);
+      }
+      const notes = [];
+      if (unmatched.length) notes.push(unmatched.length + " species code(s) were not found in the CBC taxonomy: " + [...new Set(unmatched.map(item => item.speciesCode))].join(", "));
+      if (imported.allObsReported === false) notes.push("eBird marks this as an incomplete checklist.");
+      if (records.some(item => item.presence_only)) notes.push("Some counts need compiler review.");
+      message.textContent = "Imported " + records.length + " species record(s)." + (notes.length ? " Review: " + notes.join(" ") : " All species codes matched.");
+      await openCompilerSubmission(submissionId);
+    } catch (error) {
+      message.textContent = error.message || "The checklist could not be imported.";
+      button.disabled = false;
+    }
   });
   document.getElementById("compiler-new-checklist-form")?.addEventListener("submit", async event => {
     event.preventDefault();
