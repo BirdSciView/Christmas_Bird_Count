@@ -818,7 +818,7 @@ async function openCompilerSubmission(submissionId) {
   app.innerHTML = '<section class="card"><p class="empty-note">Loading submission details…</p></section>';
   const [submissionResult, checklistResult] = await Promise.all([
     supabase.from("submissions").select("id,party_id,status,submission_type,source_url,compiler_notes,created_at").eq("id", submissionId).single(),
-    supabase.from("checklists").select("id,observation_date,count_period,source_url,source_checklist_id,ebird_duration_hours,ebird_distance_km,ebird_observer_count,ebird_protocol_id,ebird_transport_method").eq("submission_id", submissionId).order("observation_date")
+    supabase.from("checklists").select("id,observation_date,count_period,source_url,source_checklist_id,ebird_duration_hours,ebird_distance_km,ebird_observer_count,ebird_protocol_id,ebird_transport_method,include_ebird_effort").eq("submission_id", submissionId).order("observation_date")
   ]);
   const failure = submissionResult.error || checklistResult.error;
   if (failure) {
@@ -890,7 +890,7 @@ async function openCompilerSubmission(submissionId) {
         <div class="section-title"><div><h2>${escapeHtml(checklist.observation_date)} · ${escapeHtml((checklist.count_period || "").replaceAll("_"," "))}</h2><span class="helper">${rows.length} observation(s)</span></div>
           ${checklist.source_url ? `<a href="${escapeHtml(checklist.source_url)}" target="_blank" rel="noopener noreferrer">Source checklist</a>` : ""}
         </div>
-        ${checklist.source_checklist_id ? `<div class="helper" style="margin:10px 0 14px"><strong>eBird effort</strong> · Checklist ${escapeHtml(checklist.source_checklist_id)} · Duration: ${checklist.ebird_duration_hours == null ? "—" : escapeHtml(String(checklist.ebird_duration_hours)) + " h"} · Distance: ${checklist.ebird_distance_km == null ? "—" : escapeHtml(String(checklist.ebird_distance_km)) + " km"} · Observers: ${checklist.ebird_observer_count == null ? "—" : escapeHtml(String(checklist.ebird_observer_count))} · Protocol: ${escapeHtml(checklist.ebird_protocol_id || "—")} · Travel: ${escapeHtml(({foot:"On foot",vehicle:"By vehicle",other:"Other"})[checklist.ebird_transport_method] || "—")}</div>` : ""}
+        ${checklist.source_checklist_id ? `<div class="helper" style="margin:10px 0 14px"><strong>eBird effort</strong> · Checklist ${escapeHtml(checklist.source_checklist_id)} · Duration: ${checklist.ebird_duration_hours == null ? "—" : escapeHtml(String(checklist.ebird_duration_hours)) + " h"} · Distance: ${checklist.ebird_distance_km == null ? "—" : escapeHtml(String(checklist.ebird_distance_km)) + " km"} · Observers: ${checklist.ebird_observer_count == null ? "—" : escapeHtml(String(checklist.ebird_observer_count))} · Protocol: ${escapeHtml(checklist.ebird_protocol_id || "—")} · Travel: ${escapeHtml(({foot:"On foot",vehicle:"By vehicle",other:"Other"})[checklist.ebird_transport_method] || "—")}</div><label class="check-row" style="margin:0 0 14px"><input class="compiler-include-ebird-effort" type="checkbox" data-checklist-id="${checklist.id}" ${checklist.include_ebird_effort ? "checked" : ""}> Include this eBird checklist effort in count totals</label>` : ""}
         <div class="table-wrap"><table><thead><tr><th>Species</th><th>Count</th><th>Presence only</th><th>Feeder</th><th>Notes</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
         <details class="compiler-add-observation">
           <summary class="button secondary small">Add species observation</summary>
@@ -1226,6 +1226,22 @@ async function openCompilerSubmission(submissionId) {
   document.getElementById("return-submission")?.addEventListener("click", () =>
     changeSubmissionStatus("draft", "Return this submission to the participant as a draft? They will be able to edit it again."));
 
+  document.querySelectorAll(".compiler-include-ebird-effort").forEach(input => input.addEventListener("change", async () => {
+    input.disabled = true;
+    const message = document.getElementById("compiler-detail-message");
+    const { error } = await supabase.from("checklists")
+      .update({include_ebird_effort: input.checked})
+      .eq("id", input.dataset.checklistId);
+    input.disabled = false;
+    if (error) {
+      input.checked = !input.checked;
+      message.textContent = "Could not save eBird effort decision: " + error.message;
+    } else {
+      message.textContent = input.checked
+        ? "eBird checklist effort will be included in count totals."
+        : "eBird checklist effort will be excluded from count totals.";
+    }
+  }));
   document.querySelectorAll(".compiler-presence").forEach(input => input.addEventListener("change", () => {
     const quantity = input.closest("tr").querySelector(".compiler-quantity");
     quantity.disabled = input.checked;
