@@ -400,6 +400,7 @@ async function openObservationEditor(submissionId, countYear) {
         <form id="new-checklist-form" class="auth-form">
           <div class="field"><label for="checklist-period">Count period</label><select id="checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
           <div class="field"><label for="checklist-date">Observation date</label><input id="checklist-date" name="observation_date" type="date" value="${escapeHtml(countYear?.count_date || "")}" required></div>
+          <div class="field"><label for="checklist-location">Location/Name</label><input id="checklist-location" name="location_name" type="text" maxlength="160" placeholder="e.g. Pinehurst Lake or Home feeder" required></div>
           <div class="field"><label>Duration (HH:MM)</label><input name="duration" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" required></div>
           <div class="field"><label>Distance (km)</label><input name="distance_km" type="number" min="0" step="0.1" required></div>
           <div class="field"><label>Number of observers</label><input name="observer_count" type="number" min="1" step="1" required></div>
@@ -415,6 +416,7 @@ async function openObservationEditor(submissionId, countYear) {
           <div class="field"><label for="participant-ebird-id">eBird checklist ID</label><input id="participant-ebird-id" name="checklist_id" type="text" placeholder="S123456789" pattern="S[0-9]{5,15}" required></div>
           <div class="field"><label for="participant-ebird-period">Count period</label><select id="participant-ebird-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
           <div class="field"><label for="participant-ebird-date">Observation date</label><input id="participant-ebird-date" name="observation_date" type="date" value="${escapeHtml(countYear?.count_date || "")}" required></div>
+          <div class="field"><label for="participant-ebird-location">Location/Name</label><input id="participant-ebird-location" name="location_name" type="text" maxlength="160" placeholder="e.g. Pinehurst Lake or Home feeder" required></div>
           <div class="field"><label for="participant-ebird-transport">How was this checklist recorded?</label><select id="participant-ebird-transport" name="ebird_transport_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
           <button class="button" type="submit">Retrieve and import checklist</button>
           <p class="helper" id="participant-ebird-message" role="status" aria-live="polite"></p>
@@ -439,7 +441,7 @@ async function openObservationEditor(submissionId, countYear) {
     }
     const { data, error } = await supabase.from("checklists").insert({
       submission_id: submissionId, count_period: values.get("count_period"), observation_date: values.get("observation_date"),
-      duration_hours: durationHours, distance_km: distanceKm, observer_count: observerCount,
+      location_name: String(values.get("location_name") || "").trim(), duration_hours: durationHours, distance_km: distanceKm, observer_count: observerCount,
       travel_method: travelMethod, protocol_id: String(values.get("protocol_id") || "").trim() || null
     }).select("id").single();
     if (error) { message.textContent = error.message; return; }
@@ -481,6 +483,8 @@ async function openObservationEditor(submissionId, countYear) {
     const observationDate = String(values.get("observation_date") || "");
     const countPeriod = String(values.get("count_period") || "");
     const transportMethod = String(values.get("ebird_transport_method") || "");
+    const locationName = String(values.get("location_name") || "").trim();
+    if (!locationName) { message.textContent = "Enter a location or name for this checklist."; return; }
 
     if (!/^S\d{5,15}$/.test(checklistId)) {
       message.textContent = "Enter a valid eBird checklist ID beginning with S.";
@@ -546,6 +550,7 @@ async function openObservationEditor(submissionId, countYear) {
           source_checklist_id: checklistId,
           count_period: countPeriod,
           observation_date: observationDate,
+          location_name: locationName,
           source_url: sourceUrl,
           ebird_transport_method: transportMethod,
           ebird_duration_hours: Number.isFinite(Number(imported.durationHrs)) ? Number(imported.durationHrs) : null,
@@ -1084,7 +1089,7 @@ async function openCompilerSubmission(submissionId) {
   app.innerHTML = '<section class="card"><p class="empty-note">Loading submission details…</p></section>';
   const [submissionResult, checklistResult] = await Promise.all([
     supabase.from("submissions").select("id,party_id,status,submission_type,source_url,compiler_notes,created_at").eq("id", submissionId).single(),
-    supabase.from("checklists").select("id,observation_date,count_period,source_url,source_checklist_id,duration_hours,distance_km,observer_count,protocol_id,travel_method,include_checklist_effort").eq("submission_id", submissionId).order("observation_date")
+    supabase.from("checklists").select("id,observation_date,count_period,location_name,source_url,source_checklist_id,duration_hours,distance_km,observer_count,protocol_id,travel_method,include_checklist_effort").eq("submission_id", submissionId).order("observation_date")
   ]);
   const failure = submissionResult.error || checklistResult.error;
   if (failure) {
@@ -1153,7 +1158,7 @@ async function openCompilerSubmission(submissionId) {
       </tr>`).join("") : '<tr><td colspan="6" class="empty-note">No observations on this checklist.</td></tr>';
     return `
       <article class="card span-12 compiler-checklist" data-checklist-id="${checklist.id}">
-        <div class="section-title"><div><h2>${escapeHtml(checklist.observation_date)} · ${escapeHtml((checklist.count_period || "").replaceAll("_"," "))}</h2><span class="helper">${rows.length} observation(s)</span></div>
+        <div class="section-title"><div><h2>${escapeHtml(checklist.location_name || "Location not provided")} · ${escapeHtml(checklist.observation_date)} · ${escapeHtml((checklist.count_period || "").replaceAll("_"," "))}</h2><span class="helper">${rows.length} observation(s)</span></div>
           ${checklist.source_url ? `<a href="${escapeHtml(checklist.source_url)}" target="_blank" rel="noopener noreferrer">Source checklist</a>` : ""}
         </div>
         <div class="helper" style="margin:10px 0 14px"><strong>${checklist.source_checklist_id ? "eBird checklist " + escapeHtml(checklist.source_checklist_id) : "Checklist effort"}</strong> · Duration: ${checklist.duration_hours == null ? "—" : escapeHtml(String(checklist.duration_hours)) + " h"} · Distance: ${checklist.distance_km == null ? "—" : escapeHtml(String(checklist.distance_km)) + " km"} · Observers: ${checklist.observer_count == null ? "—" : escapeHtml(String(checklist.observer_count))} · Protocol: ${escapeHtml(checklist.protocol_id || "—")} · Travel: ${escapeHtml(({foot:"On foot",vehicle:"By vehicle",other:"Other"})[checklist.travel_method] || "—")}</div><label class="check-row" style="margin:0 0 14px"><input class="compiler-include-checklist-effort" type="checkbox" data-checklist-id="${checklist.id}" ${checklist.include_checklist_effort ? "checked" : ""}> Include this checklist&#39;s effort in count totals</label><button class="button secondary small compiler-delete-checklist" type="button" data-checklist-id="${checklist.id}" data-checklist-label="${escapeHtml(checklist.source_checklist_id || checklist.source_url || (checklist.observation_date + " checklist"))}">${checklist.source_checklist_id ? "Delete imported eBird checklist" : "Delete checklist"}</button>
@@ -1208,6 +1213,7 @@ async function openCompilerSubmission(submissionId) {
           <div class="field"><label for="compiler-ebird-id">eBird checklist ID</label><input id="compiler-ebird-id" name="checklist_id" type="text" placeholder="S123456789" pattern="S[0-9]{5,15}" required></div>
           <div class="field"><label for="compiler-ebird-period">Count period</label><select id="compiler-ebird-period" name="count_period"><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
           <div class="field"><label for="compiler-ebird-date">Observation date</label><input id="compiler-ebird-date" name="observation_date" type="date" value="${escapeHtml(defaultChecklistDate)}" required></div>
+          <div class="field"><label for="compiler-ebird-location">Location/Name</label><input id="compiler-ebird-location" name="location_name" type="text" maxlength="160" required></div>
           <div class="field"><label for="compiler-ebird-transport">How was this checklist recorded?</label><select id="compiler-ebird-transport" name="ebird_transport_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
           <button class="button" type="submit" ${submission.status === "approved" ? "disabled" : ""}>Retrieve and import checklist</button>
           <p class="helper" id="compiler-ebird-message" role="status" aria-live="polite">${submission.status === "approved" ? "This submission is approved. Create or select an unapproved submission before importing." : ""}</p>
@@ -1220,6 +1226,7 @@ async function openCompilerSubmission(submissionId) {
         <form id="compiler-new-checklist-form" class="auth-form">
           <div class="field"><label for="compiler-checklist-period">Count period</label><select id="compiler-checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
           <div class="field"><label for="compiler-checklist-date">Observation date</label><input id="compiler-checklist-date" name="observation_date" type="date" value="${escapeHtml(defaultChecklistDate)}" required></div>
+          <div class="field"><label>Location/Name</label><input name="location_name" type="text" maxlength="160" required></div>
           <div class="field"><label>Duration (HH:MM)</label><input name="duration" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" required></div>
           <div class="field"><label>Distance (km)</label><input name="distance_km" type="number" min="0" step="0.1" required></div>
           <div class="field"><label>Number of observers</label><input name="observer_count" type="number" min="1" step="1" required></div>
@@ -1295,6 +1302,8 @@ async function openCompilerSubmission(submissionId) {
     }
     const checklistId = String(values.get("checklist_id") || "").trim().toUpperCase();
     const observationDate = String(values.get("observation_date") || "");
+    const locationName = String(values.get("location_name") || "").trim();
+    if (!locationName) { message.textContent = "Enter a location or name for this checklist."; return; }
     if (!/^S\d{5,15}$/.test(checklistId)) {
       message.textContent = "Enter a valid eBird checklist ID beginning with S.";
       return;
@@ -1348,6 +1357,7 @@ async function openCompilerSubmission(submissionId) {
           source_checklist_id: checklistId,
           count_period: values.get("count_period"),
           observation_date: observationDate,
+          location_name: locationName,
           source_url: sourceUrl,
           ebird_transport_method: values.get("ebird_transport_method"),
           ebird_duration_hours: Number.isFinite(Number(imported.durationHrs)) ? Number(imported.durationHrs) : null,
@@ -1412,7 +1422,7 @@ async function openCompilerSubmission(submissionId) {
       submission_id: submissionId,
       count_period: values.get("count_period"),
       observation_date: values.get("observation_date"),
-      duration_hours: durationHours,
+      location_name: String(values.get("location_name") || "").trim(), duration_hours: durationHours,
       distance_km: distanceKm,
       observer_count: observerCount,
       travel_method: travelMethod,
