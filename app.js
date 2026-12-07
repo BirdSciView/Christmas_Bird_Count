@@ -394,7 +394,7 @@ async function openObservationEditor(submissionId, countYear) {
         </form>
       </article>
       <article class="card span-12"><div class="section-title"><h2>Your checklists</h2><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></div>
-        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Period</th><th>Observations</th><th></th></tr></thead><tbody id="checklist-rows">${checklists.length ? checklists.map(item => `<tr><td>${escapeHtml(item.observation_date)}</td><td>${escapeHtml(item.count_period.replace("_"," "))}</td><td>Checklist</td><td><button class="button small secondary view-checklist" data-checklist-id="${item.id}" type="button">Open</button></td></tr>`).join("") : '<tr><td colspan="4" class="empty-note">No checklists yet. Create one below.</td></tr>'}</tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Period</th><th>Observations</th><th></th></tr></thead><tbody id="checklist-rows">${checklists.length ? checklists.map(item => `<tr><td>${escapeHtml(item.observation_date)}</td><td>${escapeHtml(item.count_period.replace("_"," "))}</td><td>Checklist</td><td><div class="actions"><button class="button small secondary view-checklist" data-checklist-id="${item.id}" type="button">Open</button><button class="button small secondary participant-delete-checklist" data-checklist-id="${item.id}" data-checklist-label="${escapeHtml(item.observation_date + " " + item.count_period.replace("_"," "))}" type="button">Delete</button></div></td></tr>`).join("") : '<tr><td colspan="4" class="empty-note">No checklists yet. Create one below.</td></tr>'}</tbody></table></div>
       </article>
       <article class="card span-12"><div class="eyebrow">New checklist</div><h2 style="margin-top:7px">Start a list of birds</h2>
         <form id="new-checklist-form" class="auth-form">
@@ -595,6 +595,25 @@ async function openObservationEditor(submissionId, countYear) {
       button.disabled = false;
     }
   });
+  document.querySelectorAll(".participant-delete-checklist").forEach(button => button.addEventListener("click", async () => {
+    const label = button.dataset.checklistLabel || "this checklist";
+    if (!window.confirm("Delete " + label + " and all of its observations? This cannot be undone.")) return;
+    button.disabled = true;
+    const { data, error } = await supabase.from("checklists").delete()
+      .eq("id", button.dataset.checklistId).eq("submission_id", submissionId)
+      .select("id").maybeSingle();
+    if (error) {
+      button.disabled = false;
+      window.alert("Could not delete the checklist: " + error.message);
+      return;
+    }
+    if (!data) {
+      button.disabled = false;
+      window.alert("The checklist was not deleted. It may already have been removed or you may not have permission.");
+      return;
+    }
+    await openObservationEditor(submissionId, countYear);
+  }));
   document.querySelectorAll(".view-checklist").forEach(button => button.addEventListener("click", () => showChecklistObservations(button.dataset.checklistId, submissionId)));
 }
 
