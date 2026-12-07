@@ -368,6 +368,18 @@ async function openObservationEditor(submissionId, countYear) {
           <button class="button" type="submit">Create checklist</button><p class="helper" id="checklist-message" role="status" aria-live="polite"></p>
         </form>
       </article>
+      <article class="card span-12">
+        <div class="eyebrow">eBird import</div><h2 style="margin-top:7px">Import an eBird checklist</h2>
+        <p class="helper">Enter the checklist ID from its eBird URL. The imported checklist will be added to this draft for review. Unmatched species will be reported.</p>
+        <form id="participant-ebird-import-form" class="auth-form">
+          <div class="field"><label for="participant-ebird-id">eBird checklist ID</label><input id="participant-ebird-id" name="checklist_id" type="text" placeholder="S123456789" pattern="S[0-9]{5,15}" required></div>
+          <div class="field"><label for="participant-ebird-period">Count period</label><select id="participant-ebird-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
+          <div class="field"><label for="participant-ebird-date">Observation date</label><input id="participant-ebird-date" name="observation_date" type="date" value="${escapeHtml(countYear?.count_date || "")}" required></div>
+          <div class="field"><label for="participant-ebird-transport">How was this checklist recorded?</label><select id="participant-ebird-transport" name="ebird_transport_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
+          <button class="button" type="submit">Retrieve and import checklist</button>
+          <p class="helper" id="participant-ebird-message" role="status" aria-live="polite"></p>
+        </form>
+      </article>
     </section>`;
   document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
   document.getElementById("new-checklist-form")?.addEventListener("submit", async event => {
@@ -382,6 +394,124 @@ async function openObservationEditor(submissionId, countYear) {
     }).select("id").single();
     if (error) { message.textContent = error.message; return; }
     await showChecklistObservations(data.id, submissionId);
+  });
+  document.getElementById("participant-ebird-import-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const message = document.getElementById("participant-ebird-message");
+    const checklistId = String(values.get("checklist_id") || "").trim().toUpperCase();
+    const observationDate = String(values.get("observation_date") || "");
+    const countPeriod = String(values.get("count_period") || "");
+    const transportMethod = String(values.get("ebird_transport_method") || "");
+
+    if (!/^S\\d{5,15}$/.test(checklistId)) {
+      message.textContent = "Enter a valid eBird checklist ID beginning with S.";
+      return;
+    }
+    if (!observationDate || !["count_day", "count_week"].includes(countPeriod)) {
+      message.textContent = "Choose a valid count period and observation date.";
+      return;
+    }
+    if (!["foot", "vehicle", "other"].includes(transportMethod)) {
+      message.textContent = "Choose how this checklist was recorded.";
+      return;
+    }
+
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    message.textContent = "Retrieving checklist from eBird…";
+
+    try {
+      const { data, error } = await supabase.functions.invoke("ebird-checklist", {
+        body: { checklistId, submissionId }
+      });
+      if (error) {
+        let detail = error.message || "The eBird request failed.";
+        if (error.context && typeof error.context.json === "function") {
+          try {
+            const responseBody = await error.context.json();
+            if (responseBody?.error) detail = responseBody.error;
+          } catch (_ignored) {}
+        }
+        throw new Error(detail);
+      }
+      if (data?.error) throw new Error(data.error);
+
+      const imported = data?.checklist;
+      if (!imported || !Array.isArray(imported.observations)) {
+        throw new Error("eBird returned an unexpected checklist format.");
+      }
+      if (imported.subId && imported.subId !== checklistId) {
+        throw new Error("The returned checklist ID did not match the requested ID.");
+      }
+
+      const codes = [...new Set(imported.observations.map(item => item.speciesCode).filter(Boolean))];
+      if (!codes.length) throw new Error("This checklist contains no importable species records.");
+
+      message.textContent = "Matching eBird species to the CBC checklist…";
+      const { data: matchedSpecies, error: speciesError } = await supabase
+        .from("species").select("id,ebird_code,common_name").in("ebird_code", codes);
+      if (speciesError) throw new Error(speciesError.message);
+
+      const speciesMap = new Map((matchedSpecies || []).map(item => [item.ebird_code, item]));
+      const matched = imported.observations.filter(item => speciesMap.has(item.speciesCode));
+      const unmatched = imported.observations.filter(item => !speciesMap.has(item.speciesCode));
+      if (!matched.length) {
+        throw new Error("None of the eBird species codes matched the CBC species list. No checklist was created.");
+      }
+
+      const sourceUrl = "https://ebird.org/checklist/" + encodeURIComponent(checklistId);
+      message.textContent = "Creating the CBC checklist…";
+      const { data: newChecklist, error: checklistError } = await supabase
+        .from("checklists").insert({
+          submission_id: submissionId,
+          source_checklist_id: checklistId,
+          count_period: countPeriod,
+          observation_date: observationDate,
+          source_url: sourceUrl,
+          ebird_transport_method: transportMethod,
+          ebird_duration_hours: Number.isFinite(Number(imported.durationHrs)) ? Number(imported.durationHrs) : null,
+          ebird_distance_km: Number.isFinite(Number(imported.effortDistanceKm)) ? Number(imported.effortDistanceKm) : null,
+          ebird_observer_count: Number.isInteger(Number(imported.numObservers)) && Number(imported.numObservers) >= 0 ? Number(imported.numObservers) : null,
+          ebird_protocol_id: imported.protocolId || null
+        }).select("id").single();
+      if (checklistError) throw new Error(checklistError.message);
+
+      const records = matched.map(item => {
+        const speciesRecord = speciesMap.get(item.speciesCode);
+        const rawCount = item.howMany;
+        const parsedCount = rawCount === null || rawCount === undefined || rawCount === ""
+          ? NaN : Number(rawCount);
+        const exactCount = Number.isInteger(parsedCount) && parsedCount > 0;
+        return {
+          checklist_id: newChecklist.id,
+          species_id: speciesRecord.id,
+          quantity: exactCount ? parsedCount : null,
+          presence_only: !exactCount,
+          feeder_observation: false,
+          notes: !exactCount && rawCount !== null && rawCount !== undefined
+            ? "eBird count requires compiler review: " + String(rawCount)
+            : null
+        };
+      });
+
+      const { error: insertError } = await supabase.from("observations").insert(records);
+      if (insertError) {
+        throw new Error("The checklist was created, but its observations could not be saved: " + insertError.message);
+      }
+
+      const notes = [];
+      if (unmatched.length) notes.push(unmatched.length + " species code(s) were not found in the CBC taxonomy: " + [...new Set(unmatched.map(item => item.speciesCode))].join(", "));
+      if (imported.allObsReported === false) notes.push("eBird marks this as an incomplete checklist.");
+      if (records.some(item => item.presence_only)) notes.push("Some counts need compiler review.");
+
+      message.textContent = "Imported " + records.length + " species record(s)." + (notes.length ? " Review: " + notes.join(" ") : " All species codes matched.");
+      await openObservationEditor(submissionId, countYear);
+    } catch (error) {
+      message.textContent = error.message || "The checklist could not be imported.";
+      button.disabled = false;
+    }
   });
   document.querySelectorAll(".view-checklist").forEach(button => button.addEventListener("click", () => showChecklistObservations(button.dataset.checklistId, submissionId)));
 }
