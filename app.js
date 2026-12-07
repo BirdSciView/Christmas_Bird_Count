@@ -818,7 +818,7 @@ async function openCompilerSubmission(submissionId) {
   app.innerHTML = '<section class="card"><p class="empty-note">Loading submission details…</p></section>';
   const [submissionResult, checklistResult] = await Promise.all([
     supabase.from("submissions").select("id,party_id,status,submission_type,source_url,compiler_notes,created_at").eq("id", submissionId).single(),
-    supabase.from("checklists").select("id,observation_date,count_period,source_url,source_checklist_id,ebird_duration_hours,ebird_distance_km,ebird_observer_count,ebird_protocol_id").eq("submission_id", submissionId).order("observation_date")
+    supabase.from("checklists").select("id,observation_date,count_period,source_url,source_checklist_id,ebird_duration_hours,ebird_distance_km,ebird_observer_count,ebird_protocol_id,ebird_transport_method").eq("submission_id", submissionId).order("observation_date")
   ]);
   const failure = submissionResult.error || checklistResult.error;
   if (failure) {
