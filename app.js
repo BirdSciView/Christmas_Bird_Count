@@ -339,7 +339,7 @@ async function openObservationEditor(submissionId, countYear) {
   const supabase = window.cbcSupabase;
   app.innerHTML = '<section class="card"><p class="empty-note">Loading your checklist…</p></section>';
   const [submissionResult, checklistResult] = await Promise.all([
-    supabase.from("submissions").select("id,status,submission_type").eq("id", submissionId).single(),
+    supabase.from("submissions").select("id,status,submission_type,party_id").eq("id", submissionId).single(),
     supabase.from("checklists").select("id,observation_date,count_period,source_url,created_at").eq("submission_id", submissionId).order("created_at")
   ]);
   const failure = [submissionResult, checklistResult].find(result => result.error);
@@ -355,6 +355,23 @@ async function openObservationEditor(submissionId, countYear) {
     return;
   }
   const checklists = checklistResult.data || [];
+  const effortResult = await supabase.from("effort").select("*").eq("submission_id", submissionId).maybeSingle();
+  if (effortResult.error) {
+    app.innerHTML = `<section class="card"><h2>Could not load submission effort</h2><p class="empty-note">${escapeHtml(effortResult.error.message)}</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>`;
+    document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
+    return;
+  }
+  const effort = effortResult.data;
+  const durationToInput = value => {
+    if (value === null || value === undefined || value === "") return "";
+    const minutes = Math.round(Number(value) * 60);
+    return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  };
+  const durationFromInput = value => {
+    if (!value) return null;
+    const match = String(value).trim().match(/^(\d{1,3}):([0-5]\d)$/);
+    return match ? Number(match[1]) + Number(match[2]) / 60 : NaN;
+  };
    app.innerHTML = `
     <section class="page-head"><div><div class="eyebrow">Participant portal · draft</div><h1>Enter observations.</h1><p class="lede">Keep count-day and count-week records separate. Presence-only records are saved without a numeric count.</p></div><span class="pill">Draft submission</span></section>
     <section class="grid">
