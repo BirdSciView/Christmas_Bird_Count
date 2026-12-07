@@ -890,7 +890,7 @@ async function openCompilerSubmission(submissionId) {
         <div class="section-title"><div><h2>${escapeHtml(checklist.observation_date)} · ${escapeHtml((checklist.count_period || "").replaceAll("_"," "))}</h2><span class="helper">${rows.length} observation(s)</span></div>
           ${checklist.source_url ? `<a href="${escapeHtml(checklist.source_url)}" target="_blank" rel="noopener noreferrer">Source checklist</a>` : ""}
         </div>
-        ${checklist.source_checklist_id ? `<div class="helper" style="margin:10px 0 14px"><strong>eBird effort</strong> · Checklist ${escapeHtml(checklist.source_checklist_id)} · Duration: ${checklist.ebird_duration_hours == null ? "—" : escapeHtml(String(checklist.ebird_duration_hours)) + " h"} · Distance: ${checklist.ebird_distance_km == null ? "—" : escapeHtml(String(checklist.ebird_distance_km)) + " km"} · Observers: ${checklist.ebird_observer_count == null ? "—" : escapeHtml(String(checklist.ebird_observer_count))} · Protocol: ${escapeHtml(checklist.ebird_protocol_id || "—")}</div>` : ""}
+        ${checklist.source_checklist_id ? `<div class="helper" style="margin:10px 0 14px"><strong>eBird effort</strong> · Checklist ${escapeHtml(checklist.source_checklist_id)} · Duration: ${checklist.ebird_duration_hours == null ? "—" : escapeHtml(String(checklist.ebird_duration_hours)) + " h"} · Distance: ${checklist.ebird_distance_km == null ? "—" : escapeHtml(String(checklist.ebird_distance_km)) + " km"} · Observers: ${checklist.ebird_observer_count == null ? "—" : escapeHtml(String(checklist.ebird_observer_count))} · Protocol: ${escapeHtml(checklist.ebird_protocol_id || "—")} · Travel: ${escapeHtml(({foot:"On foot",vehicle:"By vehicle",other:"Other"})[checklist.ebird_transport_method] || "—")}</div>` : ""}
         <div class="table-wrap"><table><thead><tr><th>Species</th><th>Count</th><th>Presence only</th><th>Feeder</th><th>Notes</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
         <details class="compiler-add-observation">
           <summary class="button secondary small">Add species observation</summary>
@@ -946,6 +946,7 @@ async function openCompilerSubmission(submissionId) {
           <div class="field"><label for="compiler-ebird-id">eBird checklist ID</label><input id="compiler-ebird-id" name="checklist_id" type="text" placeholder="S123456789" pattern="S[0-9]{5,15}" required></div>
           <div class="field"><label for="compiler-ebird-period">Count period</label><select id="compiler-ebird-period" name="count_period"><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
           <div class="field"><label for="compiler-ebird-date">Observation date</label><input id="compiler-ebird-date" name="observation_date" type="date" value="${escapeHtml(defaultChecklistDate)}" required></div>
+          <div class="field"><label for="compiler-ebird-transport">How was this checklist recorded?</label><select id="compiler-ebird-transport" name="ebird_transport_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
           <button class="button" type="submit" ${submission.status === "approved" ? "disabled" : ""}>Retrieve and import checklist</button>
           <p class="helper" id="compiler-ebird-message" role="status" aria-live="polite">${submission.status === "approved" ? "This submission is approved. Create or select an unapproved submission before importing." : ""}</p>
         </form>
@@ -1077,6 +1078,7 @@ async function openCompilerSubmission(submissionId) {
           count_period: values.get("count_period"),
           observation_date: observationDate,
           source_url: sourceUrl,
+          ebird_transport_method: values.get("ebird_transport_method"),
           ebird_duration_hours: Number.isFinite(Number(imported.durationHrs)) ? Number(imported.durationHrs) : null,
           ebird_distance_km: Number.isFinite(Number(imported.effortDistanceKm)) ? Number(imported.effortDistanceKm) : null,
           ebird_observer_count: Number.isInteger(Number(imported.numObservers)) && Number(imported.numObservers) >= 0 ? Number(imported.numObservers) : null,
