@@ -1072,6 +1072,7 @@ async function openCompilerSubmission(submissionId) {
       const { data: newChecklist, error: checklistError } = await supabase
         .from("checklists").insert({
           submission_id: submissionId,
+          source_checklist_id: checklistId,
           count_period: values.get("count_period"),
           observation_date: observationDate,
           source_url: sourceUrl,
