@@ -373,23 +373,8 @@ async function openObservationEditor(submissionId, countYear) {
    app.innerHTML = `
     <section class="page-head"><div><div class="eyebrow">Participant portal · draft</div><h1>Enter observations.</h1><p class="lede">Keep count-day and count-week records separate. Presence-only records are saved without a numeric count.</p></div><span class="pill">Draft submission</span></section>
     <section class="grid">
-      <article class="card span-12"><div class="section-title"><h2>Your checklists</h2><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></div>
-        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Period</th><th>Observations</th><th></th></tr></thead><tbody id="checklist-rows">${checklists.length ? checklists.map(item => `<tr><td>${escapeHtml(item.observation_date)}</td><td>${escapeHtml(item.count_period.replace("_"," "))}</td><td>Checklist</td><td><button class="button small secondary view-checklist" data-checklist-id="${item.id}" type="button">Open</button></td></tr>`).join("") : '<tr><td colspan="4" class="empty-note">No checklists yet. Create one below.</td></tr>'}</tbody></table></div>
-      </article>
-      <article class="card span-12"><div class="eyebrow">New checklist</div><h2 style="margin-top:7px">Start a list of birds</h2>
-        <form id="new-checklist-form" class="auth-form">
-          <div class="field"><label for="checklist-period">Count period</label><select id="checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
-          <div class="field"><label for="checklist-date">Observation date</label><input id="checklist-date" name="observation_date" type="date" value="${escapeHtml(countYear?.count_date || "")}" required></div>
-          <div class="field"><label>Duration (HH:MM)</label><input name="duration" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" required></div>
-          <div class="field"><label>Distance (km)</label><input name="distance_km" type="number" min="0" step="0.1" required></div>
-          <div class="field"><label>Number of observers</label><input name="observer_count" type="number" min="1" step="1" required></div>
-          <div class="field"><label>Travel method</label><select name="travel_method" required><option value="">Choose a method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
-          <div class="field"><label>Protocol (optional)</label><input name="protocol_id" type="text" placeholder="e.g. P22"></div>
-          <button class="button" type="submit">Create checklist</button><p class="helper" id="checklist-message" role="status" aria-live="polite"></p>
-        </form>
-      </article>
       <article class="card span-12">
-        <div class="eyebrow">Submission effort</div><h2 style="margin-top:7px">Additional effort for this area</h2>
+        <div class="eyebrow">Submission effort</div><h2 style="margin-top:7px">Effort for this submission</h2>
         <p class="helper"><strong>Important:</strong> Do not include time or distance already entered on any checklist. Enter only additional effort for this submission. Durations use HH:MM; distances are in kilometres.</p>
         <form id="participant-effort-form" class="auth-form">
           <div class="field"><label>Start time</label><input name="start_time" type="time" value="${escapeHtml(effort?.start_time || "")}"></div>
@@ -406,6 +391,21 @@ async function openObservationEditor(submissionId, countYear) {
           <div class="field"><label>Nocturnal hours (HH:MM)</label><input name="nocturnal_hours" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.nocturnal_hours)}"></div>
           <div class="field"><label>Nocturnal distance (km)</label><input name="nocturnal_distance_km" type="number" min="0" step="0.1" value="${effort?.nocturnal_distance_km ?? ""}"></div>
           <div class="actions"><button class="button" type="submit">Save additional effort</button><span class="helper" id="participant-effort-message" role="status" aria-live="polite"></span></div>
+        </form>
+      </article>
+      <article class="card span-12"><div class="section-title"><h2>Your checklists</h2><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Period</th><th>Observations</th><th></th></tr></thead><tbody id="checklist-rows">${checklists.length ? checklists.map(item => `<tr><td>${escapeHtml(item.observation_date)}</td><td>${escapeHtml(item.count_period.replace("_"," "))}</td><td>Checklist</td><td><button class="button small secondary view-checklist" data-checklist-id="${item.id}" type="button">Open</button></td></tr>`).join("") : '<tr><td colspan="4" class="empty-note">No checklists yet. Create one below.</td></tr>'}</tbody></table></div>
+      </article>
+      <article class="card span-12"><div class="eyebrow">New checklist</div><h2 style="margin-top:7px">Start a list of birds</h2>
+        <form id="new-checklist-form" class="auth-form">
+          <div class="field"><label for="checklist-period">Count period</label><select id="checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
+          <div class="field"><label for="checklist-date">Observation date</label><input id="checklist-date" name="observation_date" type="date" value="${escapeHtml(countYear?.count_date || "")}" required></div>
+          <div class="field"><label>Duration (HH:MM)</label><input name="duration" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" required></div>
+          <div class="field"><label>Distance (km)</label><input name="distance_km" type="number" min="0" step="0.1" required></div>
+          <div class="field"><label>Number of observers</label><input name="observer_count" type="number" min="1" step="1" required></div>
+          <div class="field"><label>Travel method</label><select name="travel_method" required><option value="">Choose a method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
+          <div class="field"><label>Protocol (optional)</label><input name="protocol_id" type="text" placeholder="e.g. P22"></div>
+          <button class="button" type="submit">Create checklist</button><p class="helper" id="checklist-message" role="status" aria-live="polite"></p>
         </form>
       </article>
       <article class="card span-12">
