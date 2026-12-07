@@ -1074,7 +1074,11 @@ async function openCompilerSubmission(submissionId) {
           submission_id: submissionId,
           count_period: values.get("count_period"),
           observation_date: observationDate,
-          source_url: sourceUrl
+          source_url: sourceUrl,
+          ebird_duration_hours: Number.isFinite(Number(imported.durationHrs)) ? Number(imported.durationHrs) : null,
+          ebird_distance_km: Number.isFinite(Number(imported.effortDistanceKm)) ? Number(imported.effortDistanceKm) : null,
+          ebird_observer_count: Number.isInteger(Number(imported.numObservers)) && Number(imported.numObservers) >= 0 ? Number(imported.numObservers) : null,
+          ebird_protocol_id: imported.protocolId || null
         }).select("id").single();
       if (checklistError) throw new Error(checklistError.message);
       const records = matched.map(item => {
