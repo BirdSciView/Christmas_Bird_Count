@@ -405,7 +405,7 @@ async function openObservationEditor(submissionId, countYear) {
     const countPeriod = String(values.get("count_period") || "");
     const transportMethod = String(values.get("ebird_transport_method") || "");
 
-    if (!/^S\\d{5,15}$/.test(checklistId)) {
+    if (!/^S\d{5,15}$/.test(checklistId)) {
       message.textContent = "Enter a valid eBird checklist ID beginning with S.";
       return;
     }
