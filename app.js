@@ -1037,7 +1037,16 @@ async function openCompilerSubmission(submissionId) {
       const { data, error } = await supabase.functions.invoke("ebird-checklist", {
         body: { checklistId }
       });
-      if (error) throw new Error(error.message || "The eBird request failed.");
+      if (error) {
+        let detail = error.message || "The eBird request failed.";
+        if (error.context && typeof error.context.json === "function") {
+          try {
+            const responseBody = await error.context.json();
+            if (responseBody?.error) detail = responseBody.error;
+          } catch (_ignored) {}
+        }
+        throw new Error(detail);
+      }
       if (data?.error) throw new Error(data.error);
       const imported = data?.checklist;
       if (!imported || !Array.isArray(imported.observations)) {
