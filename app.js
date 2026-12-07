@@ -382,7 +382,32 @@ async function openObservationEditor(submissionId, countYear) {
         <form id="new-checklist-form" class="auth-form">
           <div class="field"><label for="checklist-period">Count period</label><select id="checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
           <div class="field"><label for="checklist-date">Observation date</label><input id="checklist-date" name="observation_date" type="date" value="${escapeHtml(countYear?.count_date || "")}" required></div>
+          <div class="field"><label>Duration (HH:MM)</label><input name="duration" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" required></div>
+          <div class="field"><label>Distance (km)</label><input name="distance_km" type="number" min="0" step="0.1" required></div>
+          <div class="field"><label>Number of observers</label><input name="observer_count" type="number" min="1" step="1" required></div>
+          <div class="field"><label>Travel method</label><select name="travel_method" required><option value="">Choose a method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
+          <div class="field"><label>Protocol (optional)</label><input name="protocol_id" type="text" placeholder="e.g. P22"></div>
           <button class="button" type="submit">Create checklist</button><p class="helper" id="checklist-message" role="status" aria-live="polite"></p>
+        </form>
+      </article>
+      <article class="card span-12">
+        <div class="eyebrow">Submission effort</div><h2 style="margin-top:7px">Additional effort for this area</h2>
+        <p class="helper"><strong>Important:</strong> Do not include time or distance already entered on any checklist. Enter only additional effort for this submission. Durations use HH:MM; distances are in kilometres.</p>
+        <form id="participant-effort-form" class="auth-form">
+          <div class="field"><label>Start time</label><input name="start_time" type="time" value="${escapeHtml(effort?.start_time || "")}"></div>
+          <div class="field"><label>Stop time</label><input name="stop_time" type="time" value="${escapeHtml(effort?.stop_time || "")}"></div>
+          <div class="field"><label>Total field observers</label><input name="field_observers" type="number" min="0" step="1" value="${effort?.field_observers ?? ""}"></div>
+          <div class="field"><label>Observers at feeders</label><input name="feeder_watchers" type="number" min="0" step="1" value="${effort?.feeder_watchers ?? ""}"></div>
+          <div class="field"><label>Additional foot hours (HH:MM)</label><input name="foot_hours" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.foot_hours)}"></div>
+          <div class="field"><label>Additional foot distance (km)</label><input name="foot_distance_km" type="number" min="0" step="0.1" value="${effort?.foot_distance_km ?? ""}"></div>
+          <div class="field"><label>Additional vehicle hours (HH:MM)</label><input name="vehicle_hours" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.vehicle_hours)}"></div>
+          <div class="field"><label>Additional vehicle distance (km)</label><input name="vehicle_distance_km" type="number" min="0" step="0.1" value="${effort?.vehicle_distance_km ?? ""}"></div>
+          <div class="field"><label>Additional other-transport hours (HH:MM)</label><input name="other_hours" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.other_hours)}"></div>
+          <div class="field"><label>Additional other-transport distance (km)</label><input name="other_distance_km" type="number" min="0" step="0.1" value="${effort?.other_distance_km ?? ""}"></div>
+          <div class="field"><label>Additional feeder hours (HH:MM)</label><input name="feeder_hours" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.feeder_hours)}"></div>
+          <div class="field"><label>Nocturnal hours (HH:MM)</label><input name="nocturnal_hours" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.nocturnal_hours)}"></div>
+          <div class="field"><label>Nocturnal distance (km)</label><input name="nocturnal_distance_km" type="number" min="0" step="0.1" value="${effort?.nocturnal_distance_km ?? ""}"></div>
+          <div class="actions"><button class="button" type="submit">Save additional effort</button><span class="helper" id="participant-effort-message" role="status" aria-live="polite"></span></div>
         </form>
       </article>
       <article class="card span-12">
@@ -404,13 +429,50 @@ async function openObservationEditor(submissionId, countYear) {
     const values = new FormData(event.currentTarget);
     const message = document.getElementById("checklist-message");
     message.textContent = "Creating checklist…";
+    const durationMatch = String(values.get("duration") || "").trim().match(/^(\d{1,3}):([0-5]\d)$/);
+    const durationHours = durationMatch ? Number(durationMatch[1]) + Number(durationMatch[2]) / 60 : NaN;
+    const distanceKm = Number(values.get("distance_km"));
+    const observerCount = Number(values.get("observer_count"));
+    const travelMethod = String(values.get("travel_method") || "");
+    if (!Number.isFinite(durationHours) || durationHours <= 0 || !Number.isFinite(distanceKm) || distanceKm < 0 ||
+        !Number.isInteger(observerCount) || observerCount < 1 || !["foot", "vehicle", "other"].includes(travelMethod)) {
+      message.textContent = "Enter a valid duration, distance, observer count, and travel method.";
+      return;
+    }
     const { data, error } = await supabase.from("checklists").insert({
-      submission_id: submissionId,
-      count_period: values.get("count_period"),
-      observation_date: values.get("observation_date")
+      submission_id: submissionId, count_period: values.get("count_period"), observation_date: values.get("observation_date"),
+      duration_hours: durationHours, distance_km: distanceKm, observer_count: observerCount,
+      travel_method: travelMethod, protocol_id: String(values.get("protocol_id") || "").trim() || null
     }).select("id").single();
     if (error) { message.textContent = error.message; return; }
     await showChecklistObservations(data.id, submissionId);
+  });
+  document.getElementById("participant-effort-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const message = document.getElementById("participant-effort-message");
+    const payload = {start_time: values.get("start_time") || null, stop_time: values.get("stop_time") || null};
+    for (const field of ["foot_hours", "vehicle_hours", "other_hours", "feeder_hours", "nocturnal_hours"]) {
+      const raw = values.get(field);
+      const match = raw ? String(raw).trim().match(/^(\d{1,3}):([0-5]\d)$/) : null;
+      payload[field] = raw ? (match ? Number(match[1]) + Number(match[2]) / 60 : NaN) : null;
+      if (Number.isNaN(payload[field])) { message.textContent = "Enter durations as HH:MM, for example 02:30."; return; }
+    }
+    for (const field of ["field_observers", "feeder_watchers"]) {
+      const raw = values.get(field); const number = raw === "" ? null : Number(raw);
+      if (number !== null && (!Number.isInteger(number) || number < 0)) { message.textContent = "Observer counts must be whole numbers of zero or more."; return; }
+      payload[field] = number;
+    }
+    for (const field of ["foot_distance_km", "vehicle_distance_km", "other_distance_km", "nocturnal_distance_km"]) {
+      const raw = values.get(field); const number = raw === "" ? null : Number(raw);
+      if (number !== null && (!Number.isFinite(number) || number < 0)) { message.textContent = "Distances must be zero or greater."; return; }
+      payload[field] = number;
+    }
+    message.textContent = "Saving additional effort…";
+    const result = effort ? await supabase.from("effort").update(payload).eq("id", effort.id)
+      : await supabase.from("effort").insert({...payload, party_id: submission.party_id, submission_id: submissionId});
+    if (result.error) { message.textContent = result.error.message; return; }
+    message.textContent = "Additional submission effort saved.";
   });
   document.getElementById("participant-ebird-import-form")?.addEventListener("submit", async event => {
     event.preventDefault();
