@@ -338,7 +338,7 @@ async function openObservationEditor(submissionId, countYear) {
   app.innerHTML = '<section class="card"><p class="empty-note">Loading your checklist…</p></section>';
   const [submissionResult, checklistResult] = await Promise.all([
     supabase.from("submissions").select("id,status,submission_type,party_id").eq("id", submissionId).single(),
-    supabase.from("checklists").select("id,observation_date,count_period,source_url,created_at").eq("submission_id", submissionId).order("created_at")
+    supabase.from("checklists").select("id,observation_date,count_period,location_name,source_url,created_at").eq("submission_id", submissionId).order("created_at")
   ]);
   const failure = [submissionResult, checklistResult].find(result => result.error);
   if (failure) {
@@ -394,7 +394,7 @@ async function openObservationEditor(submissionId, countYear) {
         </form>
       </article>
       <article class="card span-12"><div class="section-title"><h2>Your checklists</h2><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></div>
-        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Period</th><th>Observations</th><th></th></tr></thead><tbody id="checklist-rows">${checklists.length ? checklists.map(item => `<tr><td>${escapeHtml(item.observation_date)}</td><td>${escapeHtml(item.count_period.replace("_"," "))}</td><td>Checklist</td><td><div class="actions"><button class="button small secondary view-checklist" data-checklist-id="${item.id}" type="button">Open</button><button class="button small secondary participant-delete-checklist" data-checklist-id="${item.id}" data-checklist-label="${escapeHtml(item.observation_date + " " + item.count_period.replace("_"," "))}" type="button">Delete</button></div></td></tr>`).join("") : '<tr><td colspan="4" class="empty-note">No checklists yet. Create one below.</td></tr>'}</tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Location/Name</th><th>Date</th><th>Period</th><th>Observations</th><th></th></tr></thead><tbody id="checklist-rows">${checklists.length ? checklists.map(item => `<tr><td><strong>${escapeHtml(item.location_name || "—")}</strong></td><td>${escapeHtml(item.observation_date)}</td><td>${escapeHtml(item.count_period.replace("_"," "))}</td><td>Checklist</td><td><div class="actions"><button class="button small secondary view-checklist" data-checklist-id="${item.id}" type="button">Open</button><button class="button small secondary participant-delete-checklist" data-checklist-id="${item.id}" data-checklist-label="${escapeHtml(item.observation_date + " " + item.count_period.replace("_"," "))}" type="button">Delete</button></div></td></tr>`).join("") : '<tr><td colspan="5" class="empty-note">No checklists yet. Create one below.</td></tr>'}</tbody></table></div>
       </article>
       <article class="card span-12"><div class="eyebrow">New checklist</div><h2 style="margin-top:7px">Start a list of birds</h2>
         <form id="new-checklist-form" class="auth-form">
@@ -624,6 +624,12 @@ async function openObservationEditor(submissionId, countYear) {
 
 async function showChecklistObservations(checklistId, submissionId) {
   const supabase = window.cbcSupabase;
+  const { data: checklist, error: checklistError } = await supabase.from("checklists").select("location_name,observation_date,count_period").eq("id", checklistId).single();
+  if (checklistError) {
+    app.innerHTML = `<section class="card"><p class="empty-note">${escapeHtml(checklistError.message)}</p><button class="button secondary" id="back-checklists" type="button">Back</button></section>`;
+    document.getElementById("back-checklists")?.addEventListener("click", () => openObservationEditor(submissionId));
+    return;
+  }
   const { data: observations, error } = await supabase.from("observations")
     .select("id,quantity,presence_only,feeder_observation,notes,species_id")
     .eq("checklist_id", checklistId);
@@ -649,7 +655,7 @@ async function showChecklistObservations(checklistId, submissionId) {
       <span class="helper">${item.presence_only ? "Presence only" : "Count: " + Number(item.quantity || 0).toLocaleString()}${item.feeder_observation ? " · Feeder" : ""}</span>
       ${item.notes ? `<span class="observation-note">${escapeHtml(item.notes)}</span>` : ""}</div></div>`).join("");
   app.innerHTML = `
-    <section class="page-head observation-heading"><div><div class="eyebrow">Participant portal · checklist</div><h1>Add observations.</h1><p class="lede">Search Ontario species, enter an exact count, and keep presence-only and feeder records distinct.</p></div><span class="pill">Saved checklist</span></section>
+    <section class="page-head observation-heading"><div><div class="eyebrow">Participant portal · checklist</div><h1>${escapeHtml(checklist.location_name || "Unnamed location")}</h1><p class="lede">${escapeHtml(checklist.observation_date)} · ${escapeHtml((checklist.count_period || "").replace("_"," "))} · Add observations below.</p></div><span class="pill">Saved checklist</span></section>
     <section class="grid observation-grid">
       <article class="card span-12 observation-entry-card">
         <div class="eyebrow">New observation</div><h2 style="margin-top:7px">Find a species</h2>
