@@ -818,7 +818,7 @@ async function openCompilerSubmission(submissionId) {
   app.innerHTML = '<section class="card"><p class="empty-note">Loading submission details…</p></section>';
   const [submissionResult, checklistResult] = await Promise.all([
     supabase.from("submissions").select("id,party_id,status,submission_type,source_url,compiler_notes,created_at").eq("id", submissionId).single(),
-    supabase.from("checklists").select("id,observation_date,count_period,source_url").eq("submission_id", submissionId).order("observation_date")
+    supabase.from("checklists").select("id,observation_date,count_period,source_url,source_checklist_id,ebird_duration_hours,ebird_distance_km,ebird_observer_count,ebird_protocol_id").eq("submission_id", submissionId).order("observation_date")
   ]);
   const failure = submissionResult.error || checklistResult.error;
   if (failure) {
@@ -890,6 +890,7 @@ async function openCompilerSubmission(submissionId) {
         <div class="section-title"><div><h2>${escapeHtml(checklist.observation_date)} · ${escapeHtml((checklist.count_period || "").replaceAll("_"," "))}</h2><span class="helper">${rows.length} observation(s)</span></div>
           ${checklist.source_url ? `<a href="${escapeHtml(checklist.source_url)}" target="_blank" rel="noopener noreferrer">Source checklist</a>` : ""}
         </div>
+        ${checklist.source_checklist_id ? `<div class="helper" style="margin:10px 0 14px"><strong>eBird effort</strong> · Checklist ${escapeHtml(checklist.source_checklist_id)} · Duration: ${checklist.ebird_duration_hours == null ? "—" : escapeHtml(String(checklist.ebird_duration_hours)) + " h"} · Distance: ${checklist.ebird_distance_km == null ? "—" : escapeHtml(String(checklist.ebird_distance_km)) + " km"} · Observers: ${checklist.ebird_observer_count == null ? "—" : escapeHtml(String(checklist.ebird_observer_count))} · Protocol: ${escapeHtml(checklist.ebird_protocol_id || "—")}</div>` : ""}
         <div class="table-wrap"><table><thead><tr><th>Species</th><th>Count</th><th>Presence only</th><th>Feeder</th><th>Notes</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
         <details class="compiler-add-observation">
           <summary class="button secondary small">Add species observation</summary>
