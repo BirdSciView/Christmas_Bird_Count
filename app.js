@@ -1329,7 +1329,12 @@ async function openCompilerSubmission(submissionId) {
           ebird_duration_hours: Number.isFinite(Number(imported.durationHrs)) ? Number(imported.durationHrs) : null,
           ebird_distance_km: Number.isFinite(Number(imported.effortDistanceKm)) ? Number(imported.effortDistanceKm) : null,
           ebird_observer_count: Number.isInteger(Number(imported.numObservers)) && Number(imported.numObservers) >= 0 ? Number(imported.numObservers) : null,
-          ebird_protocol_id: imported.protocolId || null
+          ebird_protocol_id: imported.protocolId || null,
+          duration_hours: Number.isFinite(Number(imported.durationHrs)) ? Number(imported.durationHrs) : null,
+          distance_km: Number.isFinite(Number(imported.effortDistanceKm)) ? Number(imported.effortDistanceKm) : null,
+          observer_count: Number.isInteger(Number(imported.numObservers)) && Number(imported.numObservers) >= 0 ? Number(imported.numObservers) : null,
+          travel_method: values.get("ebird_transport_method"),
+          protocol_id: imported.protocolId || null
         }).select("id").single();
       if (checklistError) throw new Error(checklistError.message);
       const records = matched.map(item => {
