@@ -48,9 +48,40 @@ async function setupPublicResults() {
     if (result.error) return fail(result.error.message);
     parties = result.data || [];
   }
-  const partyMap = new Map(parties.map(item => [item.id, item]));
-  const approvedPartyIds = submissions.map(item => item.party_id).filter(id => partyMap.has(id));
-  const submissionIds = submissions.map(item => item.id);
+  const currentAreaIds = new Set(areas.map(item => item.id));
+  const partyMap = new Map(parties.filter(item => currentAreaIds.has(item.area_id)).map(item => [item.id, item]));
+  const approvedPartyIds = [...new Set(submissions.map(item => item.party_id).filter(id => partyMap.has(id)))];
+  let effortRows = [];
+  if (approvedPartyIds.length) {
+    const result = await supabase.from("effort")
+      .select("party_id,start_time,stop_time,field_observers,feeder_watchers,foot_hours,foot_distance_km,vehicle_hours,vehicle_distance_km,other_hours,other_distance_km,feeder_hours,nocturnal_hours,nocturnal_distance_km")
+      .in("party_id", approvedPartyIds);
+    if (result.error) return fail(result.error.message);
+    effortRows = result.data || [];
+  }
+  const subareaEffortResult = await supabase.from("subarea_effort")
+    .select("minimum_parties,maximum_parties").eq("count_year_id", year.id);
+  if (subareaEffortResult.error) return fail(subareaEffortResult.error.message);
+  const subareaEffortRows = subareaEffortResult.data || [];
+  const sumEffort = field => effortRows.reduce((sum, row) => sum + (Number(row[field]) || 0), 0);
+  const formatHours = value => {
+    const minutes = Math.round(value * 60);
+    return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+  };
+  const earliestStart = effortRows.map(row => row.start_time).filter(Boolean).sort()[0] || null;
+  const latestStop = effortRows.map(row => row.stop_time).filter(Boolean).sort().slice(-1)[0] || null;
+  const sumSubareaParties = field => subareaEffortRows.reduce((sum, row) => sum + (row[field] === null ? 0 : Number(row[field]) || 0), 0);
+  const effortStats = {
+    fieldObservers: sumEffort("field_observers"), feederWatchers: sumEffort("feeder_watchers"),
+    footHours: sumEffort("foot_hours"), footDistance: sumEffort("foot_distance_km"),
+    vehicleHours: sumEffort("vehicle_hours"), vehicleDistance: sumEffort("vehicle_distance_km"),
+    otherHours: sumEffort("other_hours"), otherDistance: sumEffort("other_distance_km"),
+    feederHours: sumEffort("feeder_hours"), nocturnalHours: sumEffort("nocturnal_hours"),
+    nocturnalDistance: sumEffort("nocturnal_distance_km"),
+    minimumParties: sumSubareaParties("minimum_parties"), maximumParties: sumSubareaParties("maximum_parties")
+  };
+  const effortTime = earliestStart || latestStop ? `${earliestStart || "—"} – ${latestStop || "—"}` : "—";
+  const submissionIds = submissions.filter(item => partyMap.has(item.party_id)).map(item => item.id);
   let checklists = [];
   if (submissionIds.length) {
     const result = await supabase.from("checklists").select("id,submission_id,count_period").in("submission_id", submissionIds);
@@ -133,6 +164,22 @@ async function setupPublicResults() {
         <div class="stat"><div class="metric">${reportingAreas}</div><div class="metric-label">Areas reporting</div><div class="metric-note">Of ${areas.length} configured areas</div></div>
       </div>
       ${presenceOnlyRecords ? `<p class="helper">${presenceOnlyRecords} presence-only record(s) are included in species totals but not bird totals.</p>` : ""}
+    </article>
+    <article class="card span-12 results-effort">
+      <div class="section-title"><div><div class="eyebrow">Participation and coverage</div><h2 style="margin-top:6px">Count effort</h2></div><span class="helper">Approved reporting parties</span></div>
+      <div class="stat-row results-stats">
+        <div class="stat"><div class="metric">${effortStats.fieldObservers.toLocaleString()}</div><div class="metric-label">Field observers</div></div>
+        <div class="stat"><div class="metric">${effortStats.feederWatchers.toLocaleString()}</div><div class="metric-label">Feeder watchers</div></div>
+        <div class="stat"><div class="metric">${effortStats.minimumParties.toLocaleString()}–${effortStats.maximumParties.toLocaleString()}</div><div class="metric-label">Simultaneous parties</div><div class="metric-note">Minimum–maximum across subareas</div></div>
+        <div class="stat"><div class="metric">${escapeHtml(effortTime)}</div><div class="metric-label">Count-day coverage</div><div class="metric-note">Earliest start – latest finish</div></div>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Activity</th><th>Hours</th><th>Distance</th></tr></thead><tbody>
+        <tr><td><strong>On foot</strong></td><td>${formatHours(effortStats.footHours)}</td><td>${effortStats.footDistance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td></tr>
+        <tr><td><strong>By car</strong></td><td>${formatHours(effortStats.vehicleHours)}</td><td>${effortStats.vehicleDistance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td></tr>
+        <tr><td><strong>Other transport</strong></td><td>${formatHours(effortStats.otherHours)}</td><td>${effortStats.otherDistance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td></tr>
+        <tr><td><strong>At feeders</strong></td><td>${formatHours(effortStats.feederHours)}</td><td>—</td></tr>
+        <tr><td><strong>Nocturnal</strong></td><td>${formatHours(effortStats.nocturnalHours)}</td><td>${effortStats.nocturnalDistance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td></tr>
+      </tbody></table></div>
     </article>
     <article class="card span-12 results-leaderboard"><div class="section-title"><h2>Most-reported species</h2><span class="helper">Count-day totals</span></div><div class="bar-list">${speciesHtml}</div></article>
     <article class="card span-12 results-notes">
