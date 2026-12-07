@@ -925,7 +925,7 @@ async function openCompilerSubmission(submissionId) {
         <div class="section-title"><div><h2>${escapeHtml(checklist.observation_date)} · ${escapeHtml((checklist.count_period || "").replaceAll("_"," "))}</h2><span class="helper">${rows.length} observation(s)</span></div>
           ${checklist.source_url ? `<a href="${escapeHtml(checklist.source_url)}" target="_blank" rel="noopener noreferrer">Source checklist</a>` : ""}
         </div>
-        ${checklist.source_checklist_id ? `<div class="helper" style="margin:10px 0 14px"><strong>eBird effort</strong> · Checklist ${escapeHtml(checklist.source_checklist_id)} · Duration: ${checklist.ebird_duration_hours == null ? "—" : escapeHtml(String(checklist.ebird_duration_hours)) + " h"} · Distance: ${checklist.ebird_distance_km == null ? "—" : escapeHtml(String(checklist.ebird_distance_km)) + " km"} · Observers: ${checklist.ebird_observer_count == null ? "—" : escapeHtml(String(checklist.ebird_observer_count))} · Protocol: ${escapeHtml(checklist.ebird_protocol_id || "—")} · Travel: ${escapeHtml(({foot:"On foot",vehicle:"By vehicle",other:"Other"})[checklist.ebird_transport_method] || "—")}</div><label class="check-row" style="margin:0 0 14px"><input class="compiler-include-ebird-effort" type="checkbox" data-checklist-id="${checklist.id}" ${checklist.include_ebird_effort ? "checked" : ""}> Include this eBird checklist effort in count totals</label><button class="button secondary small compiler-delete-ebird" type="button" data-checklist-id="${checklist.id}" data-checklist-label="${escapeHtml(checklist.source_checklist_id)}">Delete imported eBird checklist</button>` : ""}
+        ${checklist.source_checklist_id ? `<div class="helper" style="margin:10px 0 14px"><strong>eBird effort</strong> · Checklist ${escapeHtml(checklist.source_checklist_id)} · Duration: ${checklist.ebird_duration_hours == null ? "—" : escapeHtml(String(checklist.ebird_duration_hours)) + " h"} · Distance: ${checklist.ebird_distance_km == null ? "—" : escapeHtml(String(checklist.ebird_distance_km)) + " km"} · Observers: ${checklist.ebird_observer_count == null ? "—" : escapeHtml(String(checklist.ebird_observer_count))} · Protocol: ${escapeHtml(checklist.ebird_protocol_id || "—")} · Travel: ${escapeHtml(({foot:"On foot",vehicle:"By vehicle",other:"Other"})[checklist.ebird_transport_method] || "—")}</div><label class="check-row" style="margin:0 0 14px"><input class="compiler-include-ebird-effort" type="checkbox" data-checklist-id="${checklist.id}" ${checklist.include_ebird_effort ? "checked" : ""}> Include this eBird checklist effort in count totals</label>` : ""}<button class="button secondary small compiler-delete-checklist" type="button" data-checklist-id="${checklist.id}" data-checklist-label="${escapeHtml(checklist.source_checklist_id || checklist.source_url || (checklist.observation_date + " checklist"))}">${checklist.source_checklist_id ? "Delete imported eBird checklist" : "Delete checklist"}</button>
         <div class="table-wrap"><table><thead><tr><th>Species</th><th>Count</th><th>Presence only</th><th>Feeder</th><th>Notes</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
         <details class="compiler-add-observation">
           <summary class="button secondary small">Add species observation</summary>
@@ -1261,13 +1261,15 @@ async function openCompilerSubmission(submissionId) {
   document.getElementById("return-submission")?.addEventListener("click", () =>
     changeSubmissionStatus("draft", "Return this submission to the participant as a draft? They will be able to edit it again."));
 
-  document.querySelectorAll(".compiler-delete-ebird").forEach(button => button.addEventListener("click", async () => {
+  document.querySelectorAll(".compiler-delete-checklist").forEach(button => button.addEventListener("click", async () => {
     const checklistId = button.dataset.checklistId;
     const checklistLabel = button.dataset.checklistLabel || "this checklist";
-    if (!window.confirm("Permanently delete imported eBird checklist " + checklistLabel + " and all of its observations? This cannot be undone.")) return;
+    const imported = button.textContent.includes("imported eBird");
+    const description = imported ? "imported eBird checklist " : "checklist ";
+    if (!window.confirm("Permanently delete " + description + checklistLabel + " and all of its observations? This cannot be undone.")) return;
     button.disabled = true;
     const message = document.getElementById("compiler-detail-message");
-    message.textContent = "Deleting imported eBird checklist…";
+    message.textContent = "Deleting checklist…";
     const { data, error } = await supabase.from("checklists")
       .delete().eq("id", checklistId).select("id").maybeSingle();
     if (error) {
