@@ -59,8 +59,13 @@ async function setupPublicResults() {
     if (result.error) return fail(result.error.message);
     effortRows = result.data || [];
   }
+  const subareasResult = areas.length
+    ? await supabase.from("subareas").select("id,area_id").in("area_id", areas.map(item => item.id))
+    : {data:[],error:null};
+  if (subareasResult.error) return fail(subareasResult.error.message);
+  const subareaMap = new Map((subareasResult.data || []).map(item => [item.id, item.area_id]));
   const subareaEffortResult = await supabase.from("subarea_effort")
-    .select("minimum_parties,maximum_parties").eq("count_year_id", year.id);
+    .select("subarea_id,minimum_parties,maximum_parties").eq("count_year_id", year.id);
   if (subareaEffortResult.error) return fail(subareaEffortResult.error.message);
   const subareaEffortRows = subareaEffortResult.data || [];
   const sumEffort = field => effortRows.reduce((sum, row) => sum + (Number(row[field]) || 0), 0);
@@ -108,7 +113,30 @@ async function setupPublicResults() {
   const speciesMap = new Map(species.map(item => [item.id, item.common_name]));
   const checklistSubmission = new Map(checklists.map(item => [item.id, item.submission_id]));
   const submissionParty = new Map(submissions.map(item => [item.id, item.party_id]));
-  const areaStats = new Map(areas.map(area => [area.id, {name:area.name, species:new Set(), birds:0, parties:new Set()}]));
+  const areaStats = new Map(areas.map(area => [area.id, {name:area.name, species:new Set(), birds:0, parties:new Set(), fieldObservers:0, feederWatchers:0, footHours:0, vehicleHours:0, otherHours:0, feederHours:0, nocturnalHours:0, distance:0, minimumParties:0, maximumParties:0}]));
+  effortRows.forEach(row => {
+    const party = partyMap.get(row.party_id);
+    const stats = party ? areaStats.get(party.area_id) : null;
+    if (!stats) return;
+    stats.fieldObservers += Number(row.field_observers) || 0;
+    stats.feederWatchers += Number(row.feeder_watchers) || 0;
+    stats.footHours += Number(row.foot_hours) || 0;
+    stats.vehicleHours += Number(row.vehicle_hours) || 0;
+    stats.otherHours += Number(row.other_hours) || 0;
+    stats.feederHours += Number(row.feeder_hours) || 0;
+    stats.nocturnalHours += Number(row.nocturnal_hours) || 0;
+    stats.distance += Number(row.foot_distance_km) || 0;
+    stats.distance += Number(row.vehicle_distance_km) || 0;
+    stats.distance += Number(row.other_distance_km) || 0;
+    stats.distance += Number(row.nocturnal_distance_km) || 0;
+  });
+  subareaEffortRows.forEach(row => {
+    const areaId = subareaMap.get(row.subarea_id);
+    const stats = areaId ? areaStats.get(areaId) : null;
+    if (!stats) return;
+    stats.minimumParties += Number(row.minimum_parties) || 0;
+    stats.maximumParties += Number(row.maximum_parties) || 0;
+  });
   const speciesTotals = new Map();
   const feederMax = new Map();
   let presenceOnlyRecords = 0;
@@ -152,7 +180,7 @@ async function setupPublicResults() {
     <div><div class="bar-top"><span>${escapeHtml(speciesMap.get(id) || "Unknown species")}</span><strong>${count.toLocaleString()}</strong></div>
     <div class="bar-track"><div class="bar-fill" style="width:${count/maxSpeciesCount*100}%"></div></div></div>`).join("") : '<p class="empty-note">No count-day species have been approved yet.</p>';
   const areaRows = [...areaStats.values()].map(item => `
-    <tr><td><strong>${escapeHtml(item.name)}</strong></td><td>${item.species.size}</td><td>${item.birds.toLocaleString()}</td><td>${item.parties.size}</td></tr>`).join("");
+    <tr><td><strong>${escapeHtml(item.name)}</strong></td><td>${item.species.size}</td><td>${item.birds.toLocaleString()}</td><td>${item.parties.size}</td><td>${item.fieldObservers.toLocaleString()}</td><td>${formatHours(item.footHours + item.vehicleHours + item.otherHours + item.feederHours + item.nocturnalHours)}</td><td>${item.distance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td><td>${item.minimumParties.toLocaleString()}–${item.maximumParties.toLocaleString()}</td></tr>`).join("");
   const countWeekRecords = checklists.filter(item => item.count_period === "count_week").length;
   host.innerHTML = `
     <article class="card span-12">
@@ -190,7 +218,7 @@ async function setupPublicResults() {
     </article>
     <article class="card span-12 results-area-summary">
       <div class="section-title"><h2>Area summary</h2><span class="helper">Approved count-day records</span></div>
-      <div class="table-wrap"><table><thead><tr><th>Area</th><th>Species</th><th>Birds</th><th>Reporting parties</th></tr></thead><tbody>${areaRows || '<tr><td colspan="4" class="empty-note">No areas are configured.</td></tr>'}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Area</th><th>Species</th><th>Birds</th><th>Reporting parties</th><th>Field observers</th><th>Total effort hours</th><th>Distance</th><th>Min–max parties</th></tr></thead><tbody>${areaRows || '<tr><td colspan="8" class="empty-note">No areas are configured.</td></tr>'}</tbody></table></div>
     </article>`;
 }
 function submitPage() {
