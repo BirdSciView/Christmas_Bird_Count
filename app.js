@@ -1161,11 +1161,6 @@ async function openCompilerSubmission(submissionId) {
   app.innerHTML = `
     <section class="page-head"><div><div class="eyebrow">Compiler review · ${escapeHtml(submission.status)}</div><h1>Submission details.</h1><p class="lede">Review the source records and make corrections where needed. Changes are saved to the database.</p></div><span class="pill">Compiler tools</span></section>
     <section class="grid">
-      <article class="card span-12"><div class="section-title"><h2>Submission notes</h2><button class="button secondary" id="compiler-back" type="button">Back to queue</button></div>
-        <div class="field"><label for="compiler-notes-field">Private compiler notes</label><textarea id="compiler-notes-field" rows="3">${escapeHtml(submission.compiler_notes || "")}</textarea></div>
-        <div class="actions"><button class="button secondary" id="save-compiler-notes" type="button">Save compiler notes</button><span class="helper" id="compiler-detail-message" role="status" aria-live="polite"></span></div>
-        ${submission.status === "pending" ? '<div class="divider"></div><h3>Review decision</h3><p class="helper">Approve this submission when its records are ready for the official count, or return it to the participant as a draft for further work.</p><div class="actions"><button class="button" id="approve-submission" type="button">Approve submission</button><button class="button secondary" id="return-submission" type="button">Return to participant</button></div>' : submission.status === "approved" ? '<p class="helper">This submission is approved and can contribute to official totals.</p>' : '<p class="helper">This submission is not currently awaiting review.</p>'}
-      </article>
       <article class="card span-12">
         <div class="eyebrow">Count effort</div><h2 style="margin-top:7px">Additional submission effort</h2>
         <p class="helper">Review effort not already reported on individual checklists. Do not duplicate checklist time or distance. All duration fields are entered as <strong>HH:MM</strong> (hours:minutes), for example 02:30. Distances are in kilometres.</p>
@@ -1215,6 +1210,11 @@ async function openCompilerSubmission(submissionId) {
         </form>
       </article>
       ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
+      <article class="card span-12"><div class="section-title"><h2>Submission notes</h2><button class="button secondary" id="compiler-back" type="button">Back to queue</button></div>
+        <div class="field"><label for="compiler-notes-field">Private compiler notes</label><textarea id="compiler-notes-field" rows="3">${escapeHtml(submission.compiler_notes || "")}</textarea></div>
+        <div class="actions"><button class="button secondary" id="save-compiler-notes" type="button">Save compiler notes</button><span class="helper" id="compiler-detail-message" role="status" aria-live="polite"></span></div>
+        ${submission.status === "pending" ? '<div class="divider"></div><h3>Review decision</h3><p class="helper">Approve this submission when its records are ready for the official count, or return it to the participant as a draft for further work.</p><div class="actions"><button class="button" id="approve-submission" type="button">Approve submission</button><button class="button secondary" id="return-submission" type="button">Return to participant</button></div>' : submission.status === "approved" ? '<p class="helper">This submission is approved and can contribute to official totals.</p>' : '<p class="helper">This submission is not currently awaiting review.</p>'}
+      </article>
     </section>`;
   document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
   document.getElementById("compiler-effort-form")?.addEventListener("submit", async event => {
