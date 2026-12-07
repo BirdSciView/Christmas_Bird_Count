@@ -1022,7 +1022,7 @@ async function openCompilerSubmission(submissionId) {
     }
     const checklistId = String(values.get("checklist_id") || "").trim().toUpperCase();
     const observationDate = String(values.get("observation_date") || "");
-    if (!/^S\\d{5,15}$/.test(checklistId)) {
+    if (!/^S\d{5,15}$/.test(checklistId)) {
       message.textContent = "Enter a valid eBird checklist ID beginning with S.";
       return;
     }
