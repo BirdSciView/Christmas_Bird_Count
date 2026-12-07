@@ -50,12 +50,12 @@ async function setupPublicResults() {
   }
   const currentAreaIds = new Set(areas.map(item => item.id));
   const partyMap = new Map(parties.filter(item => currentAreaIds.has(item.area_id)).map(item => [item.id, item]));
-  const approvedPartyIds = [...new Set(submissions.map(item => item.party_id).filter(id => partyMap.has(id)))];
+  const approvedSubmissionIds = submissions.filter(item => partyMap.has(item.party_id)).map(item => item.id);
   let effortRows = [];
-  if (approvedPartyIds.length) {
+  if (approvedSubmissionIds.length) {
     const result = await supabase.from("effort")
-      .select("party_id,start_time,stop_time,field_observers,feeder_watchers,foot_hours,foot_distance_km,vehicle_hours,vehicle_distance_km,other_hours,other_distance_km,feeder_hours,nocturnal_hours,nocturnal_distance_km")
-      .in("party_id", approvedPartyIds);
+      .select("submission_id,start_time,stop_time,field_observers,feeder_watchers,foot_hours,foot_distance_km,vehicle_hours,vehicle_distance_km,other_hours,other_distance_km,feeder_hours,nocturnal_hours,nocturnal_distance_km")
+      .in("submission_id", approvedSubmissionIds);
     if (result.error) return fail(result.error.message);
     effortRows = result.data || [];
   }
@@ -89,25 +89,22 @@ async function setupPublicResults() {
   const submissionIds = submissions.filter(item => partyMap.has(item.party_id)).map(item => item.id);
   let checklists = [];
   if (submissionIds.length) {
-    const result = await supabase.from("checklists").select("id,submission_id,count_period,source_checklist_id,include_ebird_effort,ebird_transport_method,ebird_duration_hours,ebird_distance_km").in("submission_id", submissionIds);
+    const result = await supabase.from("checklists").select("id,submission_id,count_period,include_checklist_effort,travel_method,duration_hours,distance_km").in("submission_id", submissionIds);
     if (result.error) return fail(result.error.message);
     checklists = result.data || [];
   }
-  const includedEbirdChecklists = checklists.filter(item =>
-    item.count_period === "count_day" && item.source_checklist_id && item.include_ebird_effort
+  const includedChecklists = checklists.filter(item =>
+    item.count_period === "count_day" && item.include_checklist_effort
   );
-  includedEbirdChecklists.forEach(item => {
-    const hours = Number(item.ebird_duration_hours) || 0;
-    const distance = Number(item.ebird_distance_km) || 0;
-    if (item.ebird_transport_method === "foot") {
-      effortStats.footHours += hours;
-      effortStats.footDistance += distance;
-    } else if (item.ebird_transport_method === "vehicle") {
-      effortStats.vehicleHours += hours;
-      effortStats.vehicleDistance += distance;
-    } else if (item.ebird_transport_method === "other") {
-      effortStats.otherHours += hours;
-      effortStats.otherDistance += distance;
+  includedChecklists.forEach(item => {
+    const hours = Number(item.duration_hours) || 0;
+    const distance = Number(item.distance_km) || 0;
+    if (item.travel_method === "foot") {
+      effortStats.footHours += hours; effortStats.footDistance += distance;
+    } else if (item.travel_method === "vehicle") {
+      effortStats.vehicleHours += hours; effortStats.vehicleDistance += distance;
+    } else if (item.travel_method === "other") {
+      effortStats.otherHours += hours; effortStats.otherDistance += distance;
     }
   });
   const countDayChecklists = checklists.filter(item => item.count_period === "count_day");
@@ -132,7 +129,8 @@ async function setupPublicResults() {
   const submissionParty = new Map(submissions.map(item => [item.id, item.party_id]));
   const areaStats = new Map(areas.map(area => [area.id, {name:area.name, species:new Set(), birds:0, parties:new Set(), fieldObservers:0, feederWatchers:0, footHours:0, vehicleHours:0, otherHours:0, feederHours:0, nocturnalHours:0, distance:0, minimumParties:0, maximumParties:0}]));
   effortRows.forEach(row => {
-    const party = partyMap.get(row.party_id);
+    const partyId = submissionParty.get(row.submission_id);
+    const party = partyMap.get(partyId);
     const stats = party ? areaStats.get(party.area_id) : null;
     if (!stats) return;
     stats.fieldObservers += Number(row.field_observers) || 0;
@@ -147,20 +145,20 @@ async function setupPublicResults() {
     stats.distance += Number(row.other_distance_km) || 0;
     stats.distance += Number(row.nocturnal_distance_km) || 0;
   });
-  includedEbirdChecklists.forEach(item => {
+  includedChecklists.forEach(item => {
     const partyId = submissionParty.get(item.submission_id);
     const party = partyMap.get(partyId);
     const stats = party ? areaStats.get(party.area_id) : null;
     if (!stats) return;
-    const hours = Number(item.ebird_duration_hours) || 0;
-    const distance = Number(item.ebird_distance_km) || 0;
-    if (item.ebird_transport_method === "foot") {
+    const hours = Number(item.duration_hours) || 0;
+    const distance = Number(item.distance_km) || 0;
+    if (item.travel_method === "foot") {
       stats.footHours += hours;
       stats.distance += distance;
-    } else if (item.ebird_transport_method === "vehicle") {
+    } else if (item.travel_method === "vehicle") {
       stats.vehicleHours += hours;
       stats.distance += distance;
-    } else if (item.ebird_transport_method === "other") {
+    } else if (item.travel_method === "other") {
       stats.otherHours += hours;
       stats.distance += distance;
     }
