@@ -1205,6 +1205,11 @@ async function openCompilerSubmission(submissionId) {
         <form id="compiler-new-checklist-form" class="auth-form">
           <div class="field"><label for="compiler-checklist-period">Count period</label><select id="compiler-checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
           <div class="field"><label for="compiler-checklist-date">Observation date</label><input id="compiler-checklist-date" name="observation_date" type="date" value="${escapeHtml(defaultChecklistDate)}" required></div>
+          <div class="field"><label>Duration (HH:MM)</label><input name="duration" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" required></div>
+          <div class="field"><label>Distance (km)</label><input name="distance_km" type="number" min="0" step="0.1" required></div>
+          <div class="field"><label>Number of observers</label><input name="observer_count" type="number" min="1" step="1" required></div>
+          <div class="field"><label>Travel method</label><select name="travel_method" required><option value="">Choose a method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
+          <div class="field"><label>Protocol (optional)</label><input name="protocol_id" type="text"></div>
           <div class="field"><label for="compiler-checklist-source">Source checklist URL (optional)</label><input id="compiler-checklist-source" name="source_url" type="url" placeholder="https://…"></div>
           <button class="button" type="submit">Create checklist</button><p class="helper" id="compiler-checklist-message" role="status" aria-live="polite"></p>
         </form>
@@ -1373,11 +1378,26 @@ async function openCompilerSubmission(submissionId) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const message = document.getElementById("compiler-checklist-message");
+    const durationMatch = String(values.get("duration") || "").trim().match(/^(\\d{1,3}):([0-5]\\d)$/);
+    const durationHours = durationMatch ? Number(durationMatch[1]) + Number(durationMatch[2]) / 60 : NaN;
+    const distanceKm = Number(values.get("distance_km"));
+    const observerCount = Number(values.get("observer_count"));
+    const travelMethod = String(values.get("travel_method") || "");
+    if (!Number.isFinite(durationHours) || durationHours <= 0 || !Number.isFinite(distanceKm) || distanceKm < 0 ||
+        !Number.isInteger(observerCount) || observerCount < 1 || !["foot", "vehicle", "other"].includes(travelMethod)) {
+      message.textContent = "Enter a valid duration, distance, observer count, and travel method.";
+      return;
+    }
     message.textContent = "Creating checklist…";
     const { error } = await supabase.from("checklists").insert({
       submission_id: submissionId,
       count_period: values.get("count_period"),
       observation_date: values.get("observation_date"),
+      duration_hours: durationHours,
+      distance_km: distanceKm,
+      observer_count: observerCount,
+      travel_method: travelMethod,
+      protocol_id: String(values.get("protocol_id") || "").trim() || null,
       source_url: String(values.get("source_url") || "").trim() || null
     });
     if (error) { message.textContent = error.message; return; }
