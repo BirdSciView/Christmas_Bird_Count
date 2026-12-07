@@ -1185,7 +1185,7 @@ async function openCompilerSubmission(submissionId) {
           <div class="field"><label for="effort-feeder-hours">Feeder hours (HH:MM)</label><input id="effort-feeder-hours" name="feeder_hours" type="text" inputmode="numeric" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.feeder_hours)}"></div>
           <div class="field"><label for="effort-nocturnal-hours">Nocturnal hours (HH:MM)</label><input id="effort-nocturnal-hours" name="nocturnal_hours" type="text" inputmode="numeric" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.nocturnal_hours)}"></div>
           <div class="field"><label for="effort-nocturnal-distance">Nocturnal distance (km)</label><input id="effort-nocturnal-distance" name="nocturnal_distance_km" type="number" min="0" step="0.1" value="${effort?.nocturnal_distance_km ?? ""}"></div>
-          <div class="actions"><button class="button" type="submit">Save reporting-party effort</button><span class="helper" id="compiler-effort-message" role="status" aria-live="polite"></span></div>
+          <div class="actions"><button class="button" type="submit">Save additional submission effort</button><span class="helper" id="compiler-effort-message" role="status" aria-live="polite"></span></div>
         </form>
       </article>
       <article class="card span-12">
@@ -1255,12 +1255,12 @@ async function openCompilerSubmission(submissionId) {
     message.textContent = "Saving effort…";
     const result = effort
       ? await supabase.from("effort").update(payload).eq("id", effort.id)
-      : await supabase.from("effort").insert({...payload, party_id: party.id});
+      : await supabase.from("effort").insert({...payload, party_id: party.id, submission_id: submissionId});
     if (result.error) {
       message.textContent = result.error.message;
       return;
     }
-    message.textContent = "Reporting-party effort saved.";
+    message.textContent = "Additional submission effort saved.";
   });
   document.getElementById("compiler-ebird-import-form")?.addEventListener("submit", async event => {
     event.preventDefault();
