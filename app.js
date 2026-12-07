@@ -204,7 +204,7 @@ async function setupPublicResults() {
   });
   const birdTotal = [...speciesTotals.values()].reduce((sum, value) => sum + value, 0);
   const speciesTotal = new Set(observations.map(item => item.species_id)).size;
-  const reportingParties = new Set(approvedPartyIds).size;
+  const reportingParties = new Set(submissions.filter(item => partyMap.has(item.party_id)).map(item => item.party_id)).size;
   const reportingAreas = [...areaStats.values()].filter(item => item.parties.size).length;
   const topSpecies = [...speciesTotals.entries()]
     .sort((a,b) => b[1]-a[1]).slice(0,8);
