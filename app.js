@@ -1226,6 +1226,15 @@ async function openCompilerSubmission(submissionId) {
         </form>
       </article>
       <article class="card span-12">
+        <div class="eyebrow">eBird Trip Report</div><h2 style="margin-top:7px">Test Trip Report lookup</h2>
+        <p class="helper">Paste a public or link-only eBird Trip Report URL. This test retrieves its checklist IDs without importing anything.</p>
+        <form id="compiler-ebird-trip-form" class="auth-form">
+          <div class="field"><label for="compiler-ebird-trip-url">Trip Report URL</label><input id="compiler-ebird-trip-url" name="trip_report_url" type="url" value="https://ebird.org/tripreport/442051" required></div>
+          <button class="button" type="submit" ${submission.status === "approved" ? "disabled" : ""}>Find report checklists</button>
+          <p class="helper" id="compiler-ebird-trip-message" role="status" aria-live="polite"></p>
+        </form>
+      </article>
+      <article class="card span-12">
         <div class="eyebrow">Compiler entry</div><h2 style="margin-top:7px">Create a new checklist</h2>
         <p class="helper">Add a separate count-day or count-week list to this submission.</p>
         ${submission.status === "approved" ? '<p class="helper"><strong>Note:</strong> This submission is already approved. A new checklist and its observations will be included in public totals as soon as they are saved.</p>' : ""}
@@ -1406,6 +1415,43 @@ async function openCompilerSubmission(submissionId) {
       await openCompilerSubmission(submissionId);
     } catch (error) {
       message.textContent = error.message || "The checklist could not be imported.";
+      button.disabled = false;
+    }
+  });
+  document.getElementById("compiler-ebird-trip-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const message = document.getElementById("compiler-ebird-trip-message");
+    const url = String(new FormData(form).get("trip_report_url") || "").trim();
+    if (submission.status === "approved") {
+      message.textContent = "Imports are disabled for approved submissions.";
+      return;
+    }
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    message.textContent = "Looking up the Trip Report on eBird…";
+    try {
+      const { data, error } = await supabase.functions.invoke("ebird-trip-report", {
+        body: { url }
+      });
+      if (error) {
+        let detail = error.message || "The Trip Report lookup failed.";
+        if (error.context && typeof error.context.json === "function") {
+          try {
+            const responseBody = await error.context.json();
+            if (responseBody?.error) detail = responseBody.error;
+          } catch (_ignored) {}
+        }
+        throw new Error(detail);
+      }
+      if (data?.error) throw new Error(data.error);
+      if (!Array.isArray(data?.checklistIds) || !data.checklistIds.length) {
+        throw new Error("No checklist IDs were returned by the Trip Report.");
+      }
+      message.textContent = "Found " + data.count + " checklist(s): " + data.checklistIds.join(", ");
+    } catch (error) {
+      message.textContent = error.message || "Trip Report lookup failed.";
+    } finally {
       button.disabled = false;
     }
   });
