@@ -93,10 +93,13 @@ async function setupPublicResults() {
     if (result.error) return fail(result.error.message);
     checklists = result.data || [];
   }
-  const includedChecklists = checklists.filter(item =>
+  const includedCountDayChecklists = checklists.filter(item =>
     item.count_period === "count_day" && item.include_checklist_effort
   );
-  includedChecklists.forEach(item => {
+  const includedNocturnalChecklists = checklists.filter(item =>
+    item.count_period === "nocturnal" && item.include_checklist_effort
+  );
+  includedCountDayChecklists.forEach(item => {
     const hours = Number(item.duration_hours) || 0;
     const distance = Number(item.distance_km) || 0;
     if (item.travel_method === "foot") {
@@ -107,8 +110,13 @@ async function setupPublicResults() {
       effortStats.otherHours += hours; effortStats.otherDistance += distance;
     }
   });
+  includedNocturnalChecklists.forEach(item => {
+    effortStats.nocturnalHours += Number(item.duration_hours) || 0;
+    effortStats.nocturnalDistance += Number(item.distance_km) || 0;
+  });
   const countDayChecklists = checklists.filter(item => item.count_period === "count_day");
-  const checklistIds = countDayChecklists.map(item => item.id);
+  const nocturnalChecklists = checklists.filter(item => item.count_period === "nocturnal");
+  const checklistIds = [...countDayChecklists, ...nocturnalChecklists].map(item => item.id);
   let observations = [];
   if (checklistIds.length) {
     const result = await supabase.from("observations")
@@ -117,6 +125,10 @@ async function setupPublicResults() {
     if (result.error) return fail(result.error.message);
     observations = result.data || [];
   }
+  const countDayChecklistIdSet = new Set(countDayChecklists.map(item => item.id));
+  const nocturnalChecklistIdSet = new Set(nocturnalChecklists.map(item => item.id));
+  const countDayObservations = observations.filter(item => countDayChecklistIdSet.has(item.checklist_id));
+  const nocturnalObservations = observations.filter(item => nocturnalChecklistIdSet.has(item.checklist_id));
   const speciesIds = [...new Set(observations.map(item => item.species_id))];
   let species = [];
   if (speciesIds.length) {
@@ -127,7 +139,7 @@ async function setupPublicResults() {
   const speciesMap = new Map(species.map(item => [item.id, item.common_name]));
   const checklistSubmission = new Map(checklists.map(item => [item.id, item.submission_id]));
   const submissionParty = new Map(submissions.map(item => [item.id, item.party_id]));
-  const areaStats = new Map(areas.map(area => [area.id, {name:area.name, species:new Set(), birds:0, parties:new Set(), fieldObservers:0, feederWatchers:0, footHours:0, vehicleHours:0, otherHours:0, feederHours:0, nocturnalHours:0, distance:0, minimumParties:0, maximumParties:0}]));
+  const areaStats = new Map(areas.map(area => [area.id, {name:area.name, species:new Set(), birds:0, parties:new Set(), fieldObservers:0, feederWatchers:0, footHours:0, vehicleHours:0, otherHours:0, feederHours:0, nocturnalHours:0, nocturnalDistance:0, distance:0, minimumParties:0, maximumParties:0}]));
   effortRows.forEach(row => {
     const partyId = submissionParty.get(row.submission_id);
     const party = partyMap.get(partyId);
@@ -143,9 +155,9 @@ async function setupPublicResults() {
     stats.distance += Number(row.foot_distance_km) || 0;
     stats.distance += Number(row.vehicle_distance_km) || 0;
     stats.distance += Number(row.other_distance_km) || 0;
-    stats.distance += Number(row.nocturnal_distance_km) || 0;
+    stats.nocturnalDistance += Number(row.nocturnal_distance_km) || 0;
   });
-  includedChecklists.forEach(item => {
+  includedCountDayChecklists.forEach(item => {
     const partyId = submissionParty.get(item.submission_id);
     const party = partyMap.get(partyId);
     const stats = party ? areaStats.get(party.area_id) : null;
@@ -163,6 +175,14 @@ async function setupPublicResults() {
       stats.distance += distance;
     }
   });
+  includedNocturnalChecklists.forEach(item => {
+    const partyId = submissionParty.get(item.submission_id);
+    const party = partyMap.get(partyId);
+    const stats = party ? areaStats.get(party.area_id) : null;
+    if (!stats) return;
+    stats.nocturnalHours += Number(item.duration_hours) || 0;
+    stats.nocturnalDistance += Number(item.distance_km) || 0;
+  });
   subareaEffortRows.forEach(row => {
     const areaId = subareaMap.get(row.subarea_id);
     const stats = areaId ? areaStats.get(areaId) : null;
@@ -173,7 +193,7 @@ async function setupPublicResults() {
   const speciesTotals = new Map();
   const feederMax = new Map();
   let presenceOnlyRecords = 0;
-  observations.forEach(item => {
+  countDayObservations.forEach(item => {
     const partyId = submissionParty.get(checklistSubmission.get(item.checklist_id));
     const party = partyMap.get(partyId);
     const stats = party ? areaStats.get(party.area_id) : null;
@@ -202,8 +222,31 @@ async function setupPublicResults() {
     const stats = party ? areaStats.get(party.area_id) : null;
     if (stats) stats.birds += quantity;
   });
+  const nocturnalSpeciesTotals = new Map();
+  const nocturnalFeederMax = new Map();
+  let nocturnalPresenceOnlyRecords = 0;
+  nocturnalObservations.forEach(item => {
+    const partyId = submissionParty.get(checklistSubmission.get(item.checklist_id));
+    if (item.presence_only) {
+      nocturnalPresenceOnlyRecords++;
+      return;
+    }
+    const quantity = Math.max(0, Number(item.quantity) || 0);
+    if (item.feeder_observation) {
+      const key = `${partyId}|${item.species_id}`;
+      nocturnalFeederMax.set(key, Math.max(nocturnalFeederMax.get(key) || 0, quantity));
+    } else {
+      nocturnalSpeciesTotals.set(item.species_id, (nocturnalSpeciesTotals.get(item.species_id) || 0) + quantity);
+    }
+  });
+  nocturnalFeederMax.forEach((quantity, key) => {
+    const [, speciesId] = key.split("|");
+    nocturnalSpeciesTotals.set(speciesId, (nocturnalSpeciesTotals.get(speciesId) || 0) + quantity);
+  });
+  const nocturnalBirdTotal = [...nocturnalSpeciesTotals.values()].reduce((sum, value) => sum + value, 0);
+  const nocturnalSpeciesTotal = new Set(nocturnalObservations.map(item => item.species_id)).size;
   const birdTotal = [...speciesTotals.values()].reduce((sum, value) => sum + value, 0);
-  const speciesTotal = new Set(observations.map(item => item.species_id)).size;
+  const speciesTotal = new Set(countDayObservations.map(item => item.species_id)).size;
   const reportingParties = new Set(submissions.filter(item => partyMap.has(item.party_id)).map(item => item.party_id)).size;
   const reportingAreas = [...areaStats.values()].filter(item => item.parties.size).length;
   const topSpecies = [...speciesTotals.entries()]
@@ -213,8 +256,9 @@ async function setupPublicResults() {
     <div><div class="bar-top"><span>${escapeHtml(speciesMap.get(id) || "Unknown species")}</span><strong>${count.toLocaleString()}</strong></div>
     <div class="bar-track"><div class="bar-fill" style="width:${count/maxSpeciesCount*100}%"></div></div></div>`).join("") : '<p class="empty-note">No count-day species have been approved yet.</p>';
   const areaRows = [...areaStats.values()].map(item => `
-    <tr><td><strong>${escapeHtml(item.name)}</strong></td><td>${item.species.size}</td><td>${item.birds.toLocaleString()}</td><td>${item.parties.size}</td><td>${item.fieldObservers.toLocaleString()}</td><td>${formatHours(item.footHours + item.vehicleHours + item.otherHours + item.feederHours + item.nocturnalHours)}</td><td>${item.distance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td><td>${item.minimumParties.toLocaleString()}–${item.maximumParties.toLocaleString()}</td></tr>`).join("");
+    <tr><td><strong>${escapeHtml(item.name)}</strong></td><td>${item.species.size}</td><td>${item.birds.toLocaleString()}</td><td>${item.parties.size}</td><td>${item.fieldObservers.toLocaleString()}</td><td>${formatHours(item.footHours + item.vehicleHours + item.otherHours + item.feederHours)}</td><td>${formatHours(item.nocturnalHours)}</td><td>${item.distance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td><td>${item.nocturnalDistance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td><td>${item.minimumParties.toLocaleString()}–${item.maximumParties.toLocaleString()}</td></tr>`).join("");
   const countWeekRecords = checklists.filter(item => item.count_period === "count_week").length;
+  const nocturnalChecklistCount = nocturnalChecklists.length;
   host.innerHTML = `
     <article class="card span-12">
       <div class="section-title"><div><div class="eyebrow">The count at a glance</div><h2 style="margin-top:6px">${escapeHtml(year.count_name || String(year.year))} totals</h2></div><span class="helper">Approved records only</span></div>
@@ -242,16 +286,27 @@ async function setupPublicResults() {
         <tr><td><strong>Nocturnal</strong></td><td>${formatHours(effortStats.nocturnalHours)}</td><td>${effortStats.nocturnalDistance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td></tr>
       </tbody></table></div>
     </article>
+    <article class="card span-12 results-effort">
+      <div class="section-title"><div><div class="eyebrow">Separate reporting category</div><h2 style="margin-top:6px">Nocturnal birding (owling)</h2></div><span class="helper">Approved nocturnal checklists only</span></div>
+      <div class="stat-row results-stats">
+        <div class="stat"><div class="metric">${nocturnalChecklistCount.toLocaleString()}</div><div class="metric-label">Nocturnal checklists</div></div>
+        <div class="stat"><div class="metric">${nocturnalSpeciesTotal}</div><div class="metric-label">Species observed</div></div>
+        <div class="stat"><div class="metric">${nocturnalBirdTotal.toLocaleString()}</div><div class="metric-label">Birds recorded</div></div>
+        <div class="stat"><div class="metric">${formatHours(effortStats.nocturnalHours)}</div><div class="metric-label">Nocturnal effort hours</div><div class="metric-note">${effortStats.nocturnalDistance.toLocaleString(undefined,{maximumFractionDigits:1})} km travelled</div></div>
+      </div>
+      ${nocturnalPresenceOnlyRecords ? `<p class="helper">${nocturnalPresenceOnlyRecords} presence-only nocturnal record(s) are included in species totals but not bird totals.</p>` : ""}
+      <p class="empty-note">Nocturnal observations and effort are reported separately from count-day totals.</p>
+    </article>
     <article class="card span-12 results-leaderboard"><div class="section-title"><h2>Most-reported species</h2><span class="helper">Count-day totals</span></div><div class="bar-list">${speciesHtml}</div></article>
     <article class="card span-12 results-notes">
       <div class="eyebrow">Count notes</div><h2 style="margin-top:7px">Every observation adds up.</h2>
-      <p class="empty-note">Only compiler-approved count-day records contribute to these totals. Count-week checklists are kept separate and are not included here.</p>
-      <div class="callout">${countWeekRecords} count-week checklist(s) are on file and excluded from the count-day figures. Feeder counts use the highest recorded count per species and party.</div>
+      <p class="empty-note">Only compiler-approved count-day records contribute to daytime totals. Nocturnal checklists are reported separately, and count-week checklists are excluded from both.</p>
+      <div class="callout">${countWeekRecords} count-week checklist(s) are on file and excluded from count-day and nocturnal figures. ${nocturnalChecklistCount} nocturnal checklist(s) are reported separately. Feeder counts use the highest recorded count per species and party.</div>
       <div class="actions"><a class="button" href="#/submit">Submit observations</a></div>
     </article>
     <article class="card span-12 results-area-summary">
       <div class="section-title"><h2>Area summary</h2><span class="helper">Approved count-day records</span></div>
-      <div class="table-wrap"><table><thead><tr><th>Area</th><th>Species</th><th>Birds</th><th>Reporting parties</th><th>Field observers</th><th>Total effort hours</th><th>Distance</th><th>Min–max parties</th></tr></thead><tbody>${areaRows || '<tr><td colspan="8" class="empty-note">No areas are configured.</td></tr>'}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Area</th><th>Species</th><th>Birds</th><th>Reporting parties</th><th>Field observers</th><th>Day effort hours</th><th>Nocturnal hours</th><th>Day distance</th><th>Nocturnal distance</th><th>Min–max parties</th></tr></thead><tbody>${areaRows || '<tr><td colspan="10" class="empty-note">No areas are configured.</td></tr>'}</tbody></table></div>
     </article>`;
 }
 function submitPage() {
@@ -398,7 +453,7 @@ async function openObservationEditor(submissionId, countYear) {
       </details>
       <details class="card span-12 collapse-card"><summary>Create a checklist</summary><div class="eyebrow">New checklist</div><h2 style="margin-top:7px">Start a list of birds</h2>
         <form id="new-checklist-form" class="auth-form">
-          <div class="field"><label for="checklist-period">Count period</label><select id="checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
+          <div class="field"><label for="checklist-period">Count period</label><select id="checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
           <div class="field"><label for="checklist-date">Observation date</label><input id="checklist-date" name="observation_date" type="date" value="${escapeHtml(countYear?.count_date || "")}" required></div>
           <div class="field"><label for="checklist-location">Location/Name</label><input id="checklist-location" name="location_name" type="text" maxlength="160" placeholder="e.g. Pinehurst Lake or Home feeder" required></div>
           <div class="field"><label>Duration (HH:MM)</label><input name="duration" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" required></div>
@@ -414,7 +469,7 @@ async function openObservationEditor(submissionId, countYear) {
         <p class="helper">Paste a public or link-only eBird Trip Report URL. Every checklist will be imported separately with its own observation date and eBird location. Choose the count period and travel method that apply to this report.</p>
         <form id="participant-ebird-trip-form" class="auth-form">
           <div class="field"><label for="participant-ebird-trip-url">Trip Report URL</label><input id="participant-ebird-trip-url" name="trip_report_url" type="url" placeholder="https://ebird.org/tripreport/442051" required></div>
-          <div class="field"><label for="participant-ebird-trip-period">Count period</label><select id="participant-ebird-trip-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
+          <div class="field"><label for="participant-ebird-trip-period">Count period</label><select id="participant-ebird-trip-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
           <div class="field"><label for="participant-ebird-trip-transport">Travel method for these checklists</label><select id="participant-ebird-trip-transport" name="travel_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
           <button class="button" type="submit">Import all report checklists</button>
           <p class="helper" id="participant-ebird-trip-message" role="status" aria-live="polite"></p>
@@ -425,7 +480,7 @@ async function openObservationEditor(submissionId, countYear) {
         <p class="helper">Enter the checklist ID from its eBird URL. The imported checklist will be added to this draft for review. Unmatched species will be reported.</p>
         <form id="participant-ebird-import-form" class="auth-form">
           <div class="field"><label for="participant-ebird-id">eBird checklist ID</label><input id="participant-ebird-id" name="checklist_id" type="text" placeholder="S123456789" pattern="S[0-9]{5,15}" required></div>
-          <div class="field"><label for="participant-ebird-period">Count period</label><select id="participant-ebird-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
+          <div class="field"><label for="participant-ebird-period">Count period</label><select id="participant-ebird-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
           <div class="field"><label for="participant-ebird-transport">How was this checklist recorded?</label><select id="participant-ebird-transport" name="ebird_transport_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
           <button class="button" type="submit">Retrieve and import checklist</button>
           <p class="helper" id="participant-ebird-message" role="status" aria-live="polite"></p>
@@ -496,7 +551,7 @@ async function openObservationEditor(submissionId, countYear) {
       message.textContent = "Enter a valid eBird checklist ID beginning with S.";
       return;
     }
-    if (!["count_day", "count_week"].includes(countPeriod)) {
+    if (!["count_day", "count_week", "nocturnal"].includes(countPeriod)) {
       message.textContent = "Choose a valid count period.";
       return;
     }
@@ -629,7 +684,7 @@ async function openObservationEditor(submissionId, countYear) {
       message.textContent = "Imports are disabled for approved submissions.";
       return;
     }
-    if (!["count_day", "count_week"].includes(countPeriod) ||
+    if (!["count_day", "count_week", "nocturnal"].includes(countPeriod) ||
         !["foot", "vehicle", "other"].includes(travelMethod)) {
       message.textContent = "Choose a count period and travel method.";
       return;
@@ -1407,7 +1462,7 @@ async function openCompilerSubmission(submissionId) {
         <p class="helper">Enter the checklist ID from its eBird URL. Imported records are added to this submission for compiler review. Unmatched species are reported and must be added manually.</p>
         <form id="compiler-ebird-import-form" class="auth-form">
           <div class="field"><label for="compiler-ebird-id">eBird checklist ID</label><input id="compiler-ebird-id" name="checklist_id" type="text" placeholder="S123456789" pattern="S[0-9]{5,15}" required></div>
-          <div class="field"><label for="compiler-ebird-period">Count period</label><select id="compiler-ebird-period" name="count_period"><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
+          <div class="field"><label for="compiler-ebird-period">Count period</label><select id="compiler-ebird-period" name="count_period"><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
           <div class="field"><label for="compiler-ebird-date">Observation date</label><input id="compiler-ebird-date" name="observation_date" type="date" value="${escapeHtml(defaultChecklistDate)}" required></div>
           <div class="field"><label for="compiler-ebird-location">Location/Name</label><input id="compiler-ebird-location" name="location_name" type="text" maxlength="160" required></div>
           <div class="field"><label for="compiler-ebird-transport">How was this checklist recorded?</label><select id="compiler-ebird-transport" name="ebird_transport_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
@@ -1420,7 +1475,7 @@ async function openCompilerSubmission(submissionId) {
         <p class="helper">Paste a public or link-only eBird Trip Report URL. Every checklist will be imported separately with its own observation date and eBird location. Choose the count period and travel method that apply to this report.</p>
         <form id="compiler-ebird-trip-form" class="auth-form">
           <div class="field"><label for="compiler-ebird-trip-url">Trip Report URL</label><input id="compiler-ebird-trip-url" name="trip_report_url" type="url" placeholder="https://ebird.org/tripreport/442051" required></div>
-          <div class="field"><label for="compiler-ebird-trip-period">Count period</label><select id="compiler-ebird-trip-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
+          <div class="field"><label for="compiler-ebird-trip-period">Count period</label><select id="compiler-ebird-trip-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
           <div class="field"><label for="compiler-ebird-trip-transport">Travel method for these checklists</label><select id="compiler-ebird-trip-transport" name="travel_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
           <button class="button" type="submit" ${submission.status === "approved" ? "disabled" : ""}>Import all report checklists</button>
           <p class="helper" id="compiler-ebird-trip-message" role="status" aria-live="polite"></p>
@@ -1431,7 +1486,7 @@ async function openCompilerSubmission(submissionId) {
         <p class="helper">Add a separate count-day or count-week list to this submission.</p>
         ${submission.status === "approved" ? '<p class="helper"><strong>Note:</strong> This submission is already approved. A new checklist and its observations will be included in public totals as soon as they are saved.</p>' : ""}
         <form id="compiler-new-checklist-form" class="auth-form">
-          <div class="field"><label for="compiler-checklist-period">Count period</label><select id="compiler-checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
+          <div class="field"><label for="compiler-checklist-period">Count period</label><select id="compiler-checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
           <div class="field"><label for="compiler-checklist-date">Observation date</label><input id="compiler-checklist-date" name="observation_date" type="date" value="${escapeHtml(defaultChecklistDate)}" required></div>
           <div class="field"><label>Location/Name</label><input name="location_name" type="text" maxlength="160" required></div>
           <div class="field"><label>Duration (HH:MM)</label><input name="duration" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" required></div>
@@ -1622,7 +1677,7 @@ async function openCompilerSubmission(submissionId) {
       message.textContent = "Imports are disabled for approved submissions.";
       return;
     }
-    if (!["count_day", "count_week"].includes(countPeriod) ||
+    if (!["count_day", "count_week", "nocturnal"].includes(countPeriod) ||
         !["foot", "vehicle", "other"].includes(travelMethod)) {
       message.textContent = "Choose a count period and travel method.";
       return;
