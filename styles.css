@@ -10,3 +10,14 @@
 
 /* Participant checklist observation entry */
 .observation-grid{gap:16px}.observation-entry-card{background:#fffdf6}.observation-form{max-width:850px}.observation-form .field input[type=search]{font-size:1rem;padding:14px}.observation-controls{display:grid;grid-template-columns:minmax(180px,1fr) minmax(180px,1fr) minmax(180px,1fr);gap:14px;align-items:end}.observation-controls .field{min-width:0}.observation-check{min-height:44px;align-items:center}.check-row{display:flex;align-items:center;gap:9px;font-size:.82rem;color:#43554a}.check-row input{accent-color:var(--forest);width:17px;height:17px}.observation-list{display:grid;gap:0}.observation-row{display:flex;align-items:center;justify-content:space-between;padding:13px 8px;border-bottom:1px solid var(--line)}.observation-row:last-child{border-bottom:0}.observation-name{display:grid;gap:3px}.observation-name strong{font-family:"Libre Baskerville",serif;color:var(--forest);font-size:.95rem}.observation-note{font-size:.78rem;color:var(--muted)}.observation-list-card .section-title{align-items:flex-end}@media(max-width:760px){.observation-heading h1{font-size:2.1rem}.observation-grid{gap:12px}.observation-entry-card,.observation-list-card{padding:17px}.observation-controls{grid-template-columns:1fr 1fr;gap:10px}.observation-controls .field{grid-column:1/-1}.observation-check{padding:5px 0}.observation-form .button{width:100%}.observation-row{padding:14px 4px}.observation-name strong{font-size:.9rem}}
+
+/* Expandable workspace panels */
+.collapse-card{padding:0;overflow:hidden}
+.collapse-card>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none;padding:18px 22px;font-weight:700;color:var(--forest);font-size:1rem}
+.collapse-card>summary::-webkit-details-marker{display:none}
+.collapse-card>summary::after{content:"+";font-size:1.25rem;line-height:1;color:var(--moss);font-weight:500}
+.collapse-card[open]>summary::after{content:"−"}
+.collapse-card[open]>summary{border-bottom:1px solid var(--line);margin-bottom:18px}
+.collapse-card>*:not(summary){margin-left:22px;margin-right:22px}
+.collapse-card>*:last-child{margin-bottom:22px}
+.collapse-card>summary+*{margin-top:0}
