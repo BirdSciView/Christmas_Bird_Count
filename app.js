@@ -688,7 +688,7 @@ async function openObservationEditor(submissionId, countYear) {
           if (!locationName) throw new Error("Trip Report did not provide a location name.");
 
           const { data: checklistData, error: checklistFetchError } = await supabase.functions.invoke("ebird-checklist", {
-            body: { checklistId }
+            body: { checklistId, submissionId }
           });
           if (checklistFetchError) {
             let detail = checklistFetchError.message || "The eBird checklist request failed.";
