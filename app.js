@@ -410,10 +410,9 @@ async function openObservationEditor(submissionId, countYear) {
     return;
   }
   const party = partyResult.data;
-  const partyEffortResult = await supabase.from("subarea_effort")
-    .select("id,minimum_parties,maximum_parties")
-    .eq("count_year_id", party.count_year_id || countYear?.id)
-    .eq("subarea_id", party.subarea_id).maybeSingle();
+  const partyEffortResult = await supabase.from("submission_party_counts")
+    .select("minimum_parties,maximum_parties")
+    .eq("submission_id", submissionId).maybeSingle();
   if (partyEffortResult.error) {
     app.innerHTML = `<section class="card"><h2>Could not load party counts</h2><p class="empty-note">${escapeHtml(partyEffortResult.error.message)}</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>`;
     document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
@@ -448,7 +447,7 @@ async function openObservationEditor(submissionId, countYear) {
     <section class="grid">
       <article class="card span-12">
         <div class="eyebrow">Subarea party counts</div><h2 style="margin-top:7px">Minimum and maximum parties</h2>
-        <p class="helper">For this subarea, enter the fewest and greatest number of count parties active at the same time during the count. Do not enter the total number of different parties that visited during the day. These figures are shared for this subarea and count year.</p>
+        <p class="helper">For this subarea, enter the fewest and greatest number of count parties active at the same time during the count. Do not enter the total number of different parties that visited during the day. These figures belong to this submission only. Other participants reporting in the same subarea enter their own figures separately.</p>
         <form id="participant-party-effort-form" class="auth-form">
           <div class="field"><label for="participant-minimum-parties">Minimum simultaneous parties</label><input id="participant-minimum-parties" name="minimum_parties" type="number" min="0" step="1" value="${partyEffort?.minimum_parties ?? ""}" required></div>
           <div class="field"><label for="participant-maximum-parties">Maximum simultaneous parties</label><input id="participant-maximum-parties" name="maximum_parties" type="number" min="0" step="1" value="${partyEffort?.maximum_parties ?? ""}" required></div>
@@ -526,12 +525,11 @@ async function openObservationEditor(submissionId, countYear) {
       return;
     }
     message.textContent = "Saving party counts…";
-    const { error } = await supabase.from("subarea_effort").upsert({
-      count_year_id: party.count_year_id || countYear.id,
-      subarea_id: party.subarea_id,
+    const { error } = await supabase.from("submission_party_counts").upsert({
+      submission_id: submissionId,
       minimum_parties: minimum,
       maximum_parties: maximum
-    }, {onConflict:"count_year_id,subarea_id"});
+    }, {onConflict:"submission_id"});
     message.textContent = error ? "Could not save party counts: " + error.message : "Minimum and maximum party counts saved.";
   });
   document.getElementById("new-checklist-form")?.addEventListener("submit", async event => {
@@ -1479,10 +1477,9 @@ async function openCompilerSubmission(submissionId) {
   }).join("");
   const activeYearResult = await supabase.from("count_years").select("id,count_date").eq("is_active", true).maybeSingle();
   const activeCountYear = activeYearResult.data;
-  const compilerPartyEffortResult = activeCountYear
-    ? await supabase.from("subarea_effort").select("id,minimum_parties,maximum_parties")
-        .eq("count_year_id", activeCountYear.id).eq("subarea_id", party.subarea_id).maybeSingle()
-    : {data:null,error:null};
+  const compilerPartyEffortResult = await supabase.from("submission_party_counts")
+    .select("minimum_parties,maximum_parties")
+    .eq("submission_id", submissionId).maybeSingle();
   if (compilerPartyEffortResult.error) {
     app.innerHTML = `<section class="card"><h2>Could not load subarea party counts</h2><p class="empty-note">${escapeHtml(compilerPartyEffortResult.error.message)}</p><button class="button secondary" id="compiler-back" type="button">Back to queue</button></section>`;
     document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
@@ -1496,7 +1493,7 @@ async function openCompilerSubmission(submissionId) {
       ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
       <article class="card span-12">
         <div class="eyebrow">Subarea party counts</div><h2 style="margin-top:7px">Minimum and maximum parties</h2>
-        <p class="helper">These values are shared for the selected subarea and count year. The minimum and maximum refer to the fewest and greatest number of parties active there simultaneously.</p>
+        <p class="helper">These values are the figures reported for this participant's submission. The compiler can correct them here. The minimum and maximum refer to the fewest and greatest number of parties active simultaneously.</p>
         <form id="compiler-party-effort-form" class="auth-form">
           <div class="field"><label for="compiler-minimum-parties">Minimum simultaneous parties</label><input id="compiler-minimum-parties" name="minimum_parties" type="number" min="0" step="1" value="${compilerPartyEffort?.minimum_parties ?? ""}" required></div>
           <div class="field"><label for="compiler-maximum-parties">Maximum simultaneous parties</label><input id="compiler-maximum-parties" name="maximum_parties" type="number" min="0" step="1" value="${compilerPartyEffort?.maximum_parties ?? ""}" required></div>
@@ -1582,12 +1579,11 @@ async function openCompilerSubmission(submissionId) {
       return;
     }
     message.textContent = "Saving party counts…";
-    const { error } = await supabase.from("subarea_effort").upsert({
-      count_year_id: activeCountYear.id,
-      subarea_id: party.subarea_id,
+    const { error } = await supabase.from("submission_party_counts").upsert({
+      submission_id: submissionId,
       minimum_parties: minimum,
       maximum_parties: maximum
-    }, {onConflict:"count_year_id,subarea_id"});
+    }, {onConflict:"submission_id"});
     message.textContent = error ? "Could not save party counts: " + error.message : "Minimum and maximum party counts saved.";
   });
   document.getElementById("compiler-effort-form")?.addEventListener("submit", async event => {
