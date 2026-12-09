@@ -426,8 +426,6 @@ async function openObservationEditor(submissionId, countYear) {
         <form id="participant-ebird-import-form" class="auth-form">
           <div class="field"><label for="participant-ebird-id">eBird checklist ID</label><input id="participant-ebird-id" name="checklist_id" type="text" placeholder="S123456789" pattern="S[0-9]{5,15}" required></div>
           <div class="field"><label for="participant-ebird-period">Count period</label><select id="participant-ebird-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
-          <div class="field"><label for="participant-ebird-date">Observation date</label><input id="participant-ebird-date" name="observation_date" type="date" value="${escapeHtml(countYear?.count_date || "")}" required></div>
-          <div class="field"><label for="participant-ebird-location">Location/Name</label><input id="participant-ebird-location" name="location_name" type="text" maxlength="160" placeholder="e.g. Pinehurst Lake or Home feeder" required></div>
           <div class="field"><label for="participant-ebird-transport">How was this checklist recorded?</label><select id="participant-ebird-transport" name="ebird_transport_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
           <button class="button" type="submit">Retrieve and import checklist</button>
           <p class="helper" id="participant-ebird-message" role="status" aria-live="polite"></p>
@@ -491,18 +489,15 @@ async function openObservationEditor(submissionId, countYear) {
     const values = new FormData(form);
     const message = document.getElementById("participant-ebird-message");
     const checklistId = String(values.get("checklist_id") || "").trim().toUpperCase();
-    const observationDate = String(values.get("observation_date") || "");
     const countPeriod = String(values.get("count_period") || "");
     const transportMethod = String(values.get("ebird_transport_method") || "");
-    const locationName = String(values.get("location_name") || "").trim();
-    if (!locationName) { message.textContent = "Enter a location or name for this checklist."; return; }
 
     if (!/^S\d{5,15}$/.test(checklistId)) {
       message.textContent = "Enter a valid eBird checklist ID beginning with S.";
       return;
     }
-    if (!observationDate || !["count_day", "count_week"].includes(countPeriod)) {
-      message.textContent = "Choose a valid count period and observation date.";
+    if (!["count_day", "count_week"].includes(countPeriod)) {
+      message.textContent = "Choose a valid count period.";
       return;
     }
     if (!["foot", "vehicle", "other"].includes(transportMethod)) {
@@ -536,6 +531,17 @@ async function openObservationEditor(submissionId, countYear) {
       }
       if (imported.subId && imported.subId !== checklistId) {
         throw new Error("The returned checklist ID did not match the requested ID.");
+      }
+
+      const rawObservationDate = String(imported.obsDt || "").trim();
+      const dateMatch = rawObservationDate.match(/^(\\d{4}-\\d{2}-\\d{2})/);
+      const observationDate = dateMatch ? dateMatch[1] : "";
+      const locationName = String(imported.locName || imported.loc?.name || imported.loc?.locName || "").trim();
+      if (!observationDate) {
+        throw new Error("eBird did not provide a usable observation date for this checklist.");
+      }
+      if (!locationName) {
+        throw new Error("eBird did not provide a location name for this checklist.");
       }
 
       const codes = [...new Set(imported.observations.map(item => item.speciesCode).filter(Boolean))];
