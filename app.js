@@ -1448,7 +1448,7 @@ async function openCompilerSubmission(submissionId) {
       if (!Array.isArray(data?.checklistIds) || !data.checklistIds.length) {
         throw new Error("No checklist IDs were returned by the Trip Report.");
       }
-      message.textContent = "Found " + data.count + " checklist(s): " + data.checklistIds.join(", ");
+      message.textContent = "Found " + data.count + " checklist(s): " + data.checklistIds.join(", ") + "\n\nTrip Report response data:\n" + JSON.stringify(data.checklistData ?? null, null, 2);
     } catch (error) {
       message.textContent = error.message || "Trip Report lookup failed.";
     } finally {
