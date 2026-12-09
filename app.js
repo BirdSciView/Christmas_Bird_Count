@@ -402,6 +402,24 @@ async function openObservationEditor(submissionId, countYear) {
     return;
   }
   const submission = submissionResult.data;
+  const partyResult = await supabase.from("parties")
+    .select("id,subarea_id,count_year_id").eq("id", submission.party_id).single();
+  if (partyResult.error) {
+    app.innerHTML = `<section class="card"><h2>Could not load your count subarea</h2><p class="empty-note">${escapeHtml(partyResult.error.message)}</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>`;
+    document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
+    return;
+  }
+  const party = partyResult.data;
+  const partyEffortResult = await supabase.from("subarea_effort")
+    .select("id,minimum_parties,maximum_parties")
+    .eq("count_year_id", party.count_year_id || countYear?.id)
+    .eq("subarea_id", party.subarea_id).maybeSingle();
+  if (partyEffortResult.error) {
+    app.innerHTML = `<section class="card"><h2>Could not load party counts</h2><p class="empty-note">${escapeHtml(partyEffortResult.error.message)}</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>`;
+    document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
+    return;
+  }
+  const partyEffort = partyEffortResult.data;
   if (submission.status !== "draft") {
     app.innerHTML = '<section class="card"><h2>This submission is read-only</h2><p class="empty-note">Only drafts can be edited.</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>';
     document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
@@ -428,6 +446,15 @@ async function openObservationEditor(submissionId, countYear) {
    app.innerHTML = `
     <section class="page-head"><div><div class="eyebrow">Participant portal · draft</div><h1>Enter observations.</h1><p class="lede">Keep count-day and count-week records separate. Presence-only records are saved without a numeric count.</p></div><span class="pill">Draft submission</span></section>
     <section class="grid">
+      <article class="card span-12">
+        <div class="eyebrow">Subarea party counts</div><h2 style="margin-top:7px">Minimum and maximum parties</h2>
+        <p class="helper">For this subarea, enter the fewest and greatest number of count parties active at the same time during the count. Do not enter the total number of different parties that visited during the day. These figures are shared for this subarea and count year.</p>
+        <form id="participant-party-effort-form" class="auth-form">
+          <div class="field"><label for="participant-minimum-parties">Minimum simultaneous parties</label><input id="participant-minimum-parties" name="minimum_parties" type="number" min="0" step="1" value="${partyEffort?.minimum_parties ?? ""}" required></div>
+          <div class="field"><label for="participant-maximum-parties">Maximum simultaneous parties</label><input id="participant-maximum-parties" name="maximum_parties" type="number" min="0" step="1" value="${partyEffort?.maximum_parties ?? ""}" required></div>
+          <div class="actions"><button class="button" type="submit">Save minimum and maximum parties</button><span class="helper" id="participant-party-effort-message" role="status" aria-live="polite"></span></div>
+        </form>
+      </article>
       <details class="card span-12 collapse-card"><summary>Effort for this submission</summary>
         <div class="eyebrow">Submission effort</div>
         <p class="helper"><strong>Important:</strong> Do not include time or distance already entered on any checklist. Enter only additional effort for this submission. Durations use HH:MM; distances are in kilometres.</p>
@@ -488,6 +515,25 @@ async function openObservationEditor(submissionId, countYear) {
       </details>
     </section>`;
   document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
+  document.getElementById("participant-party-effort-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const minimum = Number(values.get("minimum_parties"));
+    const maximum = Number(values.get("maximum_parties"));
+    const message = document.getElementById("participant-party-effort-message");
+    if (!Number.isInteger(minimum) || minimum < 0 || !Number.isInteger(maximum) || maximum < 0 || minimum > maximum) {
+      message.textContent = "Enter whole numbers of zero or more. The minimum cannot exceed the maximum.";
+      return;
+    }
+    message.textContent = "Saving party counts…";
+    const { error } = await supabase.from("subarea_effort").upsert({
+      count_year_id: party.count_year_id || countYear.id,
+      subarea_id: party.subarea_id,
+      minimum_parties: minimum,
+      maximum_parties: maximum
+    }, {onConflict:"count_year_id,subarea_id"});
+    message.textContent = error ? "Could not save party counts: " + error.message : "Minimum and maximum party counts saved.";
+  });
   document.getElementById("new-checklist-form")?.addEventListener("submit", async event => {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
@@ -1431,12 +1477,32 @@ async function openCompilerSubmission(submissionId) {
         </details>
       </article>`;
   }).join("");
-  const activeYearResult = await supabase.from("count_years").select("count_date").eq("is_active", true).maybeSingle();
-  const defaultChecklistDate = activeYearResult.data?.count_date || "";
+  const activeYearResult = await supabase.from("count_years").select("id,count_date").eq("is_active", true).maybeSingle();
+  const activeCountYear = activeYearResult.data;
+  const compilerPartyEffortResult = activeCountYear
+    ? await supabase.from("subarea_effort").select("id,minimum_parties,maximum_parties")
+        .eq("count_year_id", activeCountYear.id).eq("subarea_id", party.subarea_id).maybeSingle()
+    : {data:null,error:null};
+  if (compilerPartyEffortResult.error) {
+    app.innerHTML = `<section class="card"><h2>Could not load subarea party counts</h2><p class="empty-note">${escapeHtml(compilerPartyEffortResult.error.message)}</p><button class="button secondary" id="compiler-back" type="button">Back to queue</button></section>`;
+    document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+    return;
+  }
+  const compilerPartyEffort = compilerPartyEffortResult.data;
+  const defaultChecklistDate = activeCountYear?.count_date || "";
   app.innerHTML = `
     <section class="page-head"><div><div class="eyebrow">Compiler review · ${escapeHtml(submission.status)}</div><h1>Submission details.</h1><p class="lede">Review the source records and make corrections where needed. Changes are saved to the database.</p></div><span class="pill">Compiler tools</span></section>
     <section class="grid">
       ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
+      <article class="card span-12">
+        <div class="eyebrow">Subarea party counts</div><h2 style="margin-top:7px">Minimum and maximum parties</h2>
+        <p class="helper">These values are shared for the selected subarea and count year. The minimum and maximum refer to the fewest and greatest number of parties active there simultaneously.</p>
+        <form id="compiler-party-effort-form" class="auth-form">
+          <div class="field"><label for="compiler-minimum-parties">Minimum simultaneous parties</label><input id="compiler-minimum-parties" name="minimum_parties" type="number" min="0" step="1" value="${compilerPartyEffort?.minimum_parties ?? ""}" required></div>
+          <div class="field"><label for="compiler-maximum-parties">Maximum simultaneous parties</label><input id="compiler-maximum-parties" name="maximum_parties" type="number" min="0" step="1" value="${compilerPartyEffort?.maximum_parties ?? ""}" required></div>
+          <div class="actions"><button class="button" type="submit">Save minimum and maximum parties</button><span class="helper" id="compiler-party-effort-message" role="status" aria-live="polite"></span></div>
+        </form>
+      </article>
       <article class="card span-12">
         <div class="eyebrow">Count effort</div><h2 style="margin-top:7px">Additional submission effort</h2>
         <p class="helper">Review effort not already reported on individual checklists. Do not duplicate checklist time or distance. All duration fields are entered as <strong>HH:MM</strong> (hours:minutes), for example 02:30. Distances are in kilometres.</p>
@@ -1505,6 +1571,25 @@ async function openCompilerSubmission(submissionId) {
       </article>
     </section>`;
   document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+  document.getElementById("compiler-party-effort-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const minimum = Number(values.get("minimum_parties"));
+    const maximum = Number(values.get("maximum_parties"));
+    const message = document.getElementById("compiler-party-effort-message");
+    if (!Number.isInteger(minimum) || minimum < 0 || !Number.isInteger(maximum) || maximum < 0 || minimum > maximum) {
+      message.textContent = "Enter whole numbers of zero or more. The minimum cannot exceed the maximum.";
+      return;
+    }
+    message.textContent = "Saving party counts…";
+    const { error } = await supabase.from("subarea_effort").upsert({
+      count_year_id: activeCountYear.id,
+      subarea_id: party.subarea_id,
+      minimum_parties: minimum,
+      maximum_parties: maximum
+    }, {onConflict:"count_year_id,subarea_id"});
+    message.textContent = error ? "Could not save party counts: " + error.message : "Minimum and maximum party counts saved.";
+  });
   document.getElementById("compiler-effort-form")?.addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
