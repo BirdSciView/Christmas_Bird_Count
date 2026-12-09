@@ -1409,7 +1409,7 @@ async function openCompilerSubmission(submissionId) {
           <p class="helper" id="compiler-ebird-message" role="status" aria-live="polite">${submission.status === "approved" ? "This submission is approved. Create or select an unapproved submission before importing." : ""}</p>
         </form>
       </article>
-      <article class="card span-12">
+      <details class="card span-12 collapse-card"><summary>Import an eBird Trip Report</summary>
         <div class="eyebrow">eBird Trip Report</div><h2 style="margin-top:7px">Import an eBird Trip Report</h2>
         <p class="helper">Paste a public or link-only eBird Trip Report URL. Every checklist will be imported separately with its own observation date and eBird location. Choose the count period and travel method that apply to this report.</p>
         <form id="compiler-ebird-trip-form" class="auth-form">
@@ -1419,7 +1419,7 @@ async function openCompilerSubmission(submissionId) {
           <button class="button" type="submit" ${submission.status === "approved" ? "disabled" : ""}>Import all report checklists</button>
           <p class="helper" id="compiler-ebird-trip-message" role="status" aria-live="polite"></p>
         </form>
-      </article>
+      </details>
       <article class="card span-12">
         <div class="eyebrow">Compiler entry</div><h2 style="margin-top:7px">Create a new checklist</h2>
         <p class="helper">Add a separate count-day or count-week list to this submission.</p>
