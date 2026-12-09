@@ -1229,7 +1229,7 @@ async function openCompilerSubmission(submissionId) {
         <div class="eyebrow">eBird Trip Report</div><h2 style="margin-top:7px">Import an eBird Trip Report</h2>
         <p class="helper">Paste a public or link-only eBird Trip Report URL. Every checklist will be imported separately with its own observation date and eBird location. Choose the count period and travel method that apply to this report.</p>
         <form id="compiler-ebird-trip-form" class="auth-form">
-          <div class="field"><label for="compiler-ebird-trip-url">Trip Report URL</label><input id="compiler-ebird-trip-url" name="trip_report_url" type="url" value="https://ebird.org/tripreport/442051" required></div>
+          <div class="field"><label for="compiler-ebird-trip-url">Trip Report URL</label><input id="compiler-ebird-trip-url" name="trip_report_url" type="url" placeholder="https://ebird.org/tripreport/442051" required></div>
           <div class="field"><label for="compiler-ebird-trip-period">Count period</label><select id="compiler-ebird-trip-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option></select></div>
           <div class="field"><label for="compiler-ebird-trip-transport">Travel method for these checklists</label><select id="compiler-ebird-trip-transport" name="travel_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
           <button class="button" type="submit" ${submission.status === "approved" ? "disabled" : ""}>Import all report checklists</button>
