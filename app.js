@@ -1460,7 +1460,7 @@ async function openCompilerSubmission(submissionId) {
       }
 
       const reportItems = data.checklistData.filter(item =>
-        /^S\\d{5,15}$/.test(String(item.subId || item.subID || ""))
+        /^S\d{5,15}$/.test(String(item.subId || item.subID || ""))
       );
       if (!reportItems.length) throw new Error("No valid checklist IDs were found in the Trip Report.");
 
@@ -1491,7 +1491,7 @@ async function openCompilerSubmission(submissionId) {
         const locationName = String(item.loc?.name || item.loc?.locName || "").trim();
         message.textContent = "Importing checklist " + (index + 1) + " of " + toImport.length + ": " + checklistId + "…";
         try {
-          if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(observationDate)) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(observationDate)) {
             throw new Error("Trip Report did not provide a usable observation date.");
           }
           if (!locationName) throw new Error("Trip Report did not provide a location name.");
@@ -1597,7 +1597,7 @@ async function openCompilerSubmission(submissionId) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const message = document.getElementById("compiler-checklist-message");
-    const durationMatch = String(values.get("duration") || "").trim().match(/^(\\d{1,3}):([0-5]\\d)$/);
+    const durationMatch = String(values.get("duration") || "").trim().match(/^(\d{1,3}):([0-5]\d)$/);
     const durationHours = durationMatch ? Number(durationMatch[1]) + Number(durationMatch[2]) / 60 : NaN;
     const distanceKm = Number(values.get("distance_km"));
     const observerCount = Number(values.get("observer_count"));
