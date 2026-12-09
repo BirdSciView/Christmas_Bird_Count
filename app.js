@@ -64,10 +64,13 @@ async function setupPublicResults() {
     : {data:[],error:null};
   if (subareasResult.error) return fail(subareasResult.error.message);
   const subareaMap = new Map((subareasResult.data || []).map(item => [item.id, item.area_id]));
-  const subareaEffortResult = await supabase.from("subarea_effort")
-    .select("subarea_id,minimum_parties,maximum_parties").eq("count_year_id", year.id);
-  if (subareaEffortResult.error) return fail(subareaEffortResult.error.message);
-  const subareaEffortRows = subareaEffortResult.data || [];
+  const submissionPartyCountsResult = approvedSubmissionIds.length
+    ? await supabase.from("submission_party_counts")
+        .select("submission_id,minimum_parties,maximum_parties")
+        .in("submission_id", approvedSubmissionIds)
+    : {data:[],error:null};
+  if (submissionPartyCountsResult.error) return fail(submissionPartyCountsResult.error.message);
+  const submissionPartyCountRows = submissionPartyCountsResult.data || [];
   const sumEffort = field => effortRows.reduce((sum, row) => sum + (Number(row[field]) || 0), 0);
   const formatHours = value => {
     const minutes = Math.round(value * 60);
@@ -75,7 +78,7 @@ async function setupPublicResults() {
   };
   const earliestStart = effortRows.map(row => row.start_time).filter(Boolean).sort()[0] || null;
   const latestStop = effortRows.map(row => row.stop_time).filter(Boolean).sort().slice(-1)[0] || null;
-  const sumSubareaParties = field => subareaEffortRows.reduce((sum, row) => sum + (row[field] === null ? 0 : Number(row[field]) || 0), 0);
+  const sumSubmissionParties = field => submissionPartyCountRows.reduce((sum, row) => sum + (row[field] === null ? 0 : Number(row[field]) || 0), 0);
   const effortStats = {
     fieldObservers: sumEffort("field_observers"), feederWatchers: sumEffort("feeder_watchers"),
     footHours: sumEffort("foot_hours"), footDistance: sumEffort("foot_distance_km"),
@@ -83,7 +86,7 @@ async function setupPublicResults() {
     otherHours: sumEffort("other_hours"), otherDistance: sumEffort("other_distance_km"),
     feederHours: sumEffort("feeder_hours"), nocturnalHours: sumEffort("nocturnal_hours"),
     nocturnalDistance: sumEffort("nocturnal_distance_km"),
-    minimumParties: sumSubareaParties("minimum_parties"), maximumParties: sumSubareaParties("maximum_parties")
+    minimumParties: sumSubmissionParties("minimum_parties"), maximumParties: sumSubmissionParties("maximum_parties")
   };
   const effortTime = earliestStart || latestStop ? `${earliestStart || "—"} – ${latestStop || "—"}` : "—";
   const submissionIds = submissions.filter(item => partyMap.has(item.party_id)).map(item => item.id);
@@ -183,9 +186,10 @@ async function setupPublicResults() {
     stats.nocturnalHours += Number(item.duration_hours) || 0;
     stats.nocturnalDistance += Number(item.distance_km) || 0;
   });
-  subareaEffortRows.forEach(row => {
-    const areaId = subareaMap.get(row.subarea_id);
-    const stats = areaId ? areaStats.get(areaId) : null;
+  submissionPartyCountRows.forEach(row => {
+    const partyId = submissionParty.get(row.submission_id);
+    const party = partyMap.get(partyId);
+    const stats = party ? areaStats.get(party.area_id) : null;
     if (!stats) return;
     stats.minimumParties += Number(row.minimum_parties) || 0;
     stats.maximumParties += Number(row.maximum_parties) || 0;
@@ -1272,7 +1276,7 @@ async function setupCompilerPortal() {
   const activeAreas = (areaResult.data || []).filter(item => activeYear && item.count_year_id === activeYear.id);
   const activeAreaIds = activeAreas.map(item => item.id);
   let activeSubareas = [];
-  let subareaEffort = [];
+  let submissionPartyCounts = [];
   if (activeAreaIds.length) {
     const result = await supabase.from("subareas").select("id,name,area_id").in("area_id", activeAreaIds).order("sort_order");
     if (result.error) {
@@ -1281,31 +1285,42 @@ async function setupCompilerPortal() {
     }
     activeSubareas = result.data || [];
   }
-  if (activeYear) {
-    const result = await supabase.from("subarea_effort")
-      .select("id,subarea_id,minimum_parties,maximum_parties")
-      .eq("count_year_id", activeYear.id);
+  const summarySubmissionIds = items.filter(item => item.status === "pending" || item.status === "approved").map(item => item.id);
+  if (summarySubmissionIds.length) {
+    const result = await supabase.from("submission_party_counts")
+      .select("submission_id,minimum_parties,maximum_parties")
+      .in("submission_id", summarySubmissionIds);
     if (result.error) {
-      app.innerHTML = `<section class="card"><h2>Couldn't load subarea party counts</h2><p class="empty-note">${escapeHtml(result.error.message)}</p></section>`;
+      app.innerHTML = `<section class="card"><h2>Couldn't load submitted party counts</h2><p class="empty-note">${escapeHtml(result.error.message)}</p></section>`;
       return;
     }
-    subareaEffort = result.data || [];
+    submissionPartyCounts = result.data || [];
   }
   const partyMap = new Map(parties.map(item => [item.id, item]));
   const areaMap = new Map((areaResult.data || []).map(item => [item.id, item.name]));
   const subareaMap = new Map(activeSubareas.map(item => [item.id, item.name]));
-  const subareaEffortMap = new Map(subareaEffort.map(item => [item.subarea_id, item]));
+  const submissionMap = new Map(items.map(item => [item.id, item]));
+  const submittedSubareaTotals = new Map();
+  submissionPartyCounts.forEach(row => {
+    const submission = submissionMap.get(row.submission_id);
+    const party = submission ? partyMap.get(submission.party_id) : null;
+    if (!party) return;
+    const total = submittedSubareaTotals.get(party.subarea_id) || {minimum:0,maximum:0};
+    total.minimum += Number(row.minimum_parties) || 0;
+    total.maximum += Number(row.maximum_parties) || 0;
+    submittedSubareaTotals.set(party.subarea_id, total);
+  });
   const pending = items.filter(item => item.status === "pending").length;
   const drafts = items.filter(item => item.status === "draft").length;
   const approved = items.filter(item => item.status === "approved").length;
   const coverageRows = activeSubareas.length ? activeSubareas.map(subarea => {
-    const saved = subareaEffortMap.get(subarea.id);
+    const total = submittedSubareaTotals.get(subarea.id) || {minimum:0,maximum:0};
     const areaName = areaMap.get(subarea.area_id) || "Area";
-    return `<tr data-subarea-effort-row="${subarea.id}">
+    return `<tr>
       <td><strong>${escapeHtml(areaName)} · ${escapeHtml(subarea.name)}</strong></td>
-      <td><input class="subarea-minimum" type="number" min="0" step="1" value="${saved?.minimum_parties ?? ""}" aria-label="Minimum parties in ${escapeHtml(areaName)} ${escapeHtml(subarea.name)}"></td>
-      <td><input class="subarea-maximum" type="number" min="0" step="1" value="${saved?.maximum_parties ?? ""}" aria-label="Maximum parties in ${escapeHtml(areaName)} ${escapeHtml(subarea.name)}"></td>
-      <td><button class="button small secondary save-subarea-effort" data-subarea-id="${subarea.id}" type="button">Save</button><span class="helper subarea-effort-message" role="status" aria-live="polite"></span></td>
+      <td>${total.minimum.toLocaleString()}</td>
+      <td>${total.maximum.toLocaleString()}</td>
+      <td>${total.minimum || total.maximum ? "Reported" : "—"}</td>
     </tr>`;
   }).join("") : '<tr><td colspan="4" class="empty-note">No subareas are configured for the active count year.</td></tr>';
   const rows = items.length ? items.map(item => {
@@ -1333,43 +1348,13 @@ async function setupCompilerPortal() {
       </article>
       <article class="card span-12">
         <div class="section-title"><div><h2>Subarea party coverage</h2><span class="helper">${activeYear ? escapeHtml(activeYear.count_name || String(activeYear.year)) : "No active count year"}</span></div></div>
-        <p class="helper">Enter the minimum and maximum number of parties that were active at the same time in each subarea. Leave a field blank if it is not yet known. The overall count totals will add the subarea values together.</p>
-        <div class="table-wrap"><table><thead><tr><th>Subarea</th><th>Minimum parties</th><th>Maximum parties</th><th></th></tr></thead><tbody>${coverageRows}</tbody></table></div>
+        <p class="helper">These totals add the minimum and maximum figures from each pending or approved participant submission in the subarea. Drafts are excluded. The public results page uses approved submissions only.</p>
+        <div class="table-wrap"><table><thead><tr><th>Subarea</th><th>Minimum parties</th><th>Maximum parties</th><th>Status</th></tr></thead><tbody>${coverageRows}</tbody></table></div>
       </article>
       <article class="card span-12"><div class="section-title"><h2>Compiler account</h2></div><p class="empty-note">Select Review beside a submission to inspect and edit its observations.</p><button class="button secondary" id="compiler-signout" type="button">Sign out</button><p class="helper" id="compiler-message" role="status" aria-live="polite"></p></article>
     </section>`;
   document.querySelectorAll(".compiler-open").forEach(button => button.addEventListener("click", () => openCompilerSubmission(button.dataset.submissionId)));
-  document.querySelectorAll(".save-subarea-effort").forEach(button => button.addEventListener("click", async () => {
-    const row = button.closest("tr");
-    const message = row.querySelector(".subarea-effort-message");
-    const minRaw = row.querySelector(".subarea-minimum").value;
-    const maxRaw = row.querySelector(".subarea-maximum").value;
-    const minimum = minRaw === "" ? null : Number(minRaw);
-    const maximum = maxRaw === "" ? null : Number(maxRaw);
-    if ((minimum !== null && (!Number.isInteger(minimum) || minimum < 0)) ||
-        (maximum !== null && (!Number.isInteger(maximum) || maximum < 0))) {
-      message.textContent = "Enter whole numbers of zero or more.";
-      return;
-    }
-    if (minimum !== null && maximum !== null && minimum > maximum) {
-      message.textContent = "Minimum cannot exceed maximum.";
-      return;
-    }
-    if (!activeYear) {
-      message.textContent = "There is no active count year.";
-      return;
-    }
-    button.disabled = true;
-    message.textContent = "Saving…";
-    const { error } = await supabase.from("subarea_effort").upsert({
-      count_year_id: activeYear.id,
-      subarea_id: button.dataset.subareaId,
-      minimum_parties: minimum,
-      maximum_parties: maximum
-    }, {onConflict: "count_year_id,subarea_id"});
-    button.disabled = false;
-    message.textContent = error ? error.message : "Saved.";
-  }));
+
   document.getElementById("compiler-refresh")?.addEventListener("click", setupCompilerPortal);
   document.getElementById("compiler-signout")?.addEventListener("click", async () => {
     const { error } = await supabase.auth.signOut();
