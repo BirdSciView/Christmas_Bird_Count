@@ -739,7 +739,7 @@ async function openObservationEditor(submissionId, countYear) {
       }
 
       const rawObservationDate = String(imported.isoObsDate || imported.obsDt || "").trim();
-      const dateMatch = rawObservationDate.match(/^(\\d{4}-\\d{2}-\\d{2})/);
+      const dateMatch = rawObservationDate.match(/^(\d{4}-\d{2}-\d{2})/);
       let observationDate = dateMatch ? dateMatch[1] : "";
       if (!observationDate && rawObservationDate) {
         const parsedObservationDate = new Date(rawObservationDate);
@@ -1774,9 +1774,15 @@ async function openCompilerSubmission(submissionId) {
       if (imported.subId && imported.subId !== checklistId) {
         throw new Error("The returned checklist ID did not match the requested ID.");
       }
-      const rawObservationDate = String(imported.obsDt || "").trim();
-      const dateMatch = rawObservationDate.match(/^(\\d{4}-\\d{2}-\\d{2})/);
-      const observationDate = dateMatch ? dateMatch[1] : "";
+      const rawObservationDate = String(imported.isoObsDate || imported.obsDt || "").trim();
+      const dateMatch = rawObservationDate.match(/^(\d{4}-\d{2}-\d{2})/);
+      let observationDate = dateMatch ? dateMatch[1] : "";
+      if (!observationDate && rawObservationDate) {
+        const parsedObservationDate = new Date(rawObservationDate);
+        if (Number.isFinite(parsedObservationDate.getTime())) {
+          observationDate = parsedObservationDate.toISOString().slice(0, 10);
+        }
+      }
       const locationName = String(imported.locName || imported.loc?.name || imported.loc?.locName || "").trim();
       if (!observationDate) {
         throw new Error("eBird did not provide a usable observation date for this checklist.");
