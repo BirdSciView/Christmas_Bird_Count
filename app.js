@@ -1582,40 +1582,6 @@ async function openCompilerSubmission(submissionId) {
     document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
     return;
   }
-  /* Existing party-count editor continues below. */
-  const compilerPartyEffort = compilerPartyEffortResult.data;
-  const defaultChecklistDate = activeCountYear?.count_date || "";
-  app.innerHTML = `
-    <section class="page-head"><div><div class="eyebrow">Compiler review · ${escapeHtml(submission.status)}</div><h1>Submission details.</h1><p class="lede">Review the source records and make corrections where needed. Changes are saved to the database.</p></div><span class="pill">Compiler tools</span></section>
-    <section class="grid">
-      ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
-      <article class="card span-12">
-        <div class="eyebrow">Additional participants</div><h2 style="margin-top:7px">People who took part</h2>
-        ${compilerParticipants.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Final report</th></tr></thead><tbody>${compilerParticipants.map(person=>`<tr><td>${escapeHtml(person.name)}</td><td>${escapeHtml(person.email || "—")}</td><td>${person.receive_final_report ? "Yes" : "No"}</td></tr>`).join("")}</tbody></table></div>` : '<p class="empty-note">No additional participants were listed.</p>'}
-      </article>
-      <article class="card span-12">
-        <div class="eyebrow">Weather observations</div><h2 style="margin-top:7px">Subarea weather report</h2>
-        ${compilerWeather.id ? `<div class="table-wrap"><table><tbody>
-          <tr><th>Temperature</th><td>${compilerWeather.low_temperature_c ?? "—"} to ${compilerWeather.high_temperature_c ?? "—"} °C ${escapeHtml(compilerWeather.temperature_changes || "")}</td></tr>
-          <tr><th>Wind</th><td>${compilerWeather.wind_speed_kmh == null ? "—" : compilerWeather.wind_speed_kmh + " km/h"} · ${escapeHtml(compilerWeather.wind_direction || "direction not recorded")} · Beaufort ${compilerWeather.beaufort_scale ?? "—"} · ${escapeHtml(compilerWeather.wind_notes || "")}</td></tr>
-          <tr><th>Sky</th><td>${escapeHtml(compilerWeather.sky_conditions || "—")}</td></tr>
-          <tr><th>Precipitation</th><td>${escapeHtml([compilerWeather.precipitation_type,compilerWeather.precipitation_pattern].filter(Boolean).join(" · ") || "—")}</td></tr>
-          <tr><th>Snow and ground</th><td>${compilerWeather.snow_depth_cm == null ? "—" : compilerWeather.snow_depth_cm + " cm"} · ${escapeHtml(compilerWeather.ground_cover || "—")}</td></tr>
-          <tr><th>Water</th><td>${escapeHtml([compilerWeather.water_conditions,compilerWeather.water_notes].filter(Boolean).join(" · ") || "—")}</td></tr>
-          <tr><th>Other notes</th><td>${escapeHtml(compilerWeather.additional_notes || "—")}</td></tr>
-        </tbody></table></div>` : '<p class="empty-note">No weather observations were submitted for this subarea.</p>'}
-      </article>
-      <article class="card span-12">
-        <div class="eyebrow">Subarea party counts</div><h2 style="margin-top:7px">Minimum and maximum parties</h2>
-        <p class="helper">These values are the figures reported for this participant's submission. The compiler can correct them here. The minimum and maximum refer to the fewest and greatest number of parties active simultaneously.</p>
-        <form id="compiler-party-effort-form" class="auth-form">
-    .select("minimum_parties,maximum_parties")
-    .eq("submission_id", submissionId).maybeSingle();
-  if (compilerPartyEffortResult.error) {
-    app.innerHTML = `<section class="card"><h2>Could not load subarea party counts</h2><p class="empty-note">${escapeHtml(compilerPartyEffortResult.error.message)}</p><button class="button secondary" id="compiler-back" type="button">Back to queue</button></section>`;
-    document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
-    return;
-  }
   const compilerPartyEffort = compilerPartyEffortResult.data;
   const defaultChecklistDate = activeCountYear?.count_date || "";
   app.innerHTML = `
