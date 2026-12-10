@@ -1754,7 +1754,7 @@ async function openCompilerSubmission(submissionId) {
     message.textContent = "Retrieving checklist from eBird…";
     try {
       const { data, error } = await supabase.functions.invoke("ebird-checklist", {
-        body: { checklistId }
+        body: { checklistId, submissionId }
       });
       if (error) {
         let detail = error.message || "The eBird request failed.";
