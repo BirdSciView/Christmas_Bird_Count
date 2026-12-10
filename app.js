@@ -749,7 +749,11 @@ async function openObservationEditor(submissionId, countYear) {
       }
       const locationName = String(imported.locName || imported.loc?.name || imported.loc?.locName || "").trim();
       if (!observationDate) {
-        throw new Error("eBird did not provide a usable observation date for this checklist.");
+        const dateDebug = Object.entries(imported)
+          .filter(([key, value]) => /date|time|obs|created|submission/i.test(key) && value !== null && value !== undefined)
+          .map(([key, value]) => key + "=" + String(value).slice(0, 120))
+          .join("; ");
+        throw new Error("eBird date diagnostic — returned checklist fields: " + Object.keys(imported).join(", ") + ". Date-related values: " + (dateDebug || "none") + ". Please send me this complete message.");
       }
       if (!locationName) {
         throw new Error("eBird did not provide a location name for this checklist.");
