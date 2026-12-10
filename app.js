@@ -1182,7 +1182,22 @@ async function setupParticipantPortal() {
       document.getElementById("dashboard-retry")?.addEventListener("click", setupParticipantPortal);
       return;
     }
-    const profile = profileResult.data;
+    let profile = profileResult.data;
+    if (!profile) {
+      const accountName = String(session.user.user_metadata?.display_name || "").trim();
+      if (accountName) {
+        const createdProfile = await supabase.from("participants")
+          .insert({user_id: session.user.id, display_name: accountName})
+          .select("id,display_name")
+          .single();
+        if (createdProfile.error) {
+          app.innerHTML = `<section class="card"><h2>Couldn't create your participant profile</h2><p class="empty-note">${escapeHtml(createdProfile.error.message)}</p><button class="button secondary" id="dashboard-retry" type="button">Try again</button></section>`;
+          document.getElementById("dashboard-retry")?.addEventListener("click", setupParticipantPortal);
+          return;
+        }
+        profile = createdProfile.data;
+      }
+    }
     const countYear = yearResult.data;
     const areas = (areaResult.data || []).filter(area => !countYear || area.count_year_id === countYear.id);
     const subareas = subareaResult.data || [];
