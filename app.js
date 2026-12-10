@@ -423,6 +423,18 @@ async function openObservationEditor(submissionId, countYear) {
     return;
   }
   const partyEffort = partyEffortResult.data;
+  const [participantsResult, weatherResult] = await Promise.all([
+    supabase.from("submission_participants").select("id,name,email,receive_final_report,sort_order").eq("submission_id", submissionId).order("sort_order"),
+    supabase.from("submission_weather").select("*").eq("submission_id", submissionId).maybeSingle()
+  ]);
+  const extraFailure = participantsResult.error || weatherResult.error;
+  if (extraFailure) {
+    app.innerHTML = `<section class="card"><h2>Could not load participants or weather</h2><p class="empty-note">${escapeHtml(extraFailure.message)}</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>`;
+    document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
+    return;
+  }
+  const additionalParticipants = participantsResult.data || [];
+  const weather = weatherResult.data || {};
   if (submission.status !== "draft") {
     app.innerHTML = '<section class="card"><h2>This submission is read-only</h2><p class="empty-note">Only drafts can be edited.</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>';
     document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
@@ -458,6 +470,41 @@ async function openObservationEditor(submissionId, countYear) {
           <div class="actions"><button class="button" type="submit">Save minimum and maximum parties</button><span class="helper" id="participant-party-effort-message" role="status" aria-live="polite"></span></div>
         </form>
       </article>
+      <details class="card span-12 collapse-card"><summary>Additional participants</summary>
+        <div class="eyebrow">Count participants</div><h2 style="margin-top:7px">Other people who took part</h2>
+        <p class="helper">Add everyone who participated in this submission. Email is optional. Select whether each person would like to receive the final count report.</p>
+        <div id="additional-participant-rows">
+          ${additionalParticipants.map((person,index) => `<div class="additional-participant-row card" data-participant-row style="margin:10px 0;padding:14px">
+            <div class="field"><label>Name</label><input name="participant_name" type="text" maxlength="160" value="${escapeHtml(person.name)}" required></div>
+            <div class="field"><label>Email (optional)</label><input name="participant_email" type="email" maxlength="254" value="${escapeHtml(person.email || "")}"></div>
+            <fieldset class="field"><legend>Receive the final report?</legend><label class="check-row"><input type="radio" name="participant_report_${index}" value="yes" ${person.receive_final_report ? "checked" : ""}> Yes</label><label class="check-row"><input type="radio" name="participant_report_${index}" value="no" ${!person.receive_final_report ? "checked" : ""}> No</label></fieldset>
+            <button class="button small secondary remove-additional-participant" type="button">Remove person</button>
+          </div>`).join("")}
+        </div>
+        <div class="actions"><button class="button secondary" id="add-additional-participant" type="button">Add another participant</button><button class="button" id="save-additional-participants" type="button">Save additional participants</button><span class="helper" id="additional-participants-message" role="status" aria-live="polite"></span></div>
+      </details>
+      <details class="card span-12 collapse-card"><summary>Weather observations (optional)</summary>
+        <div class="eyebrow">Subarea weather</div><h2 style="margin-top:7px">Weather conditions</h2>
+        <p class="helper">Record conditions observed in your subarea. Leave fields blank if you do not have information. Temperatures are in °C, wind speed in km/h, and snow depth in cm.</p>
+        <form id="participant-weather-form" class="auth-form">
+          <div class="field"><label>Low temperature (°C)</label><input name="low_temperature_c" type="number" step="0.1" value="${weather.low_temperature_c ?? ""}"></div>
+          <div class="field"><label>High temperature (°C)</label><input name="high_temperature_c" type="number" step="0.1" value="${weather.high_temperature_c ?? ""}"></div>
+          <div class="field"><label>Notable temperature shifts during the day</label><textarea name="temperature_changes" rows="2">${escapeHtml(weather.temperature_changes || "")}</textarea></div>
+          <div class="field"><label>Wind speed (km/h)</label><input name="wind_speed_kmh" type="number" min="0" step="0.1" value="${weather.wind_speed_kmh ?? ""}"></div>
+          <div class="field"><label>Wind direction</label><input name="wind_direction" type="text" maxlength="80" placeholder="e.g. NW, shifting from W to N" value="${escapeHtml(weather.wind_direction || "")}"></div>
+          <div class="field"><label>Beaufort wind scale (0–12)</label><select name="beaufort_scale"><option value="">Not recorded</option>${Array.from({length:13},(_,i)=>`<option value="${i}" ${String(weather.beaufort_scale ?? "")===String(i)?"selected":""}>${i}${[" – Calm"," – Light air"," – Light breeze"," – Gentle breeze"," – Moderate breeze"," – Fresh breeze"," – Strong breeze"," – Near gale"," – Gale"," – Strong gale"," – Storm"," – Violent storm"," – Hurricane force"][i]}</option>`).join("")}</select></div>
+          <div class="field"><label>Wind notes</label><textarea name="wind_notes" rows="2" placeholder="e.g. leaves rustling, gusty in exposed areas">${escapeHtml(weather.wind_notes || "")}</textarea></div>
+          <div class="field"><label>Sky and cloud cover</label><select name="sky_conditions"><option value="">Not recorded</option>${["Clear","Partly cloudy","Mostly cloudy","Overcast","Fog","Variable"].map(v=>`<option value="${v}" ${weather.sky_conditions===v?"selected":""}>${v}</option>`).join("")}</select></div>
+          <div class="field"><label>Precipitation type</label><select name="precipitation_type"><option value="">None / not recorded</option>${["Rain","Snow","Sleet","Freezing rain","Mixed"].map(v=>`<option value="${v}" ${weather.precipitation_type===v?"selected":""}>${v}</option>`).join("")}</select></div>
+          <div class="field"><label>Precipitation pattern</label><input name="precipitation_pattern" type="text" maxlength="160" placeholder="e.g. steady, intermittent, brief showers" value="${escapeHtml(weather.precipitation_pattern || "")}"></div>
+          <div class="field"><label>Snow depth (cm)</label><input name="snow_depth_cm" type="number" min="0" step="0.5" value="${weather.snow_depth_cm ?? ""}"></div>
+          <div class="field"><label>Ground cover</label><input name="ground_cover" type="text" maxlength="160" placeholder="e.g. bare, patchy snow, snow-covered, icy" value="${escapeHtml(weather.ground_cover || "")}"></div>
+          <div class="field"><label>Water conditions</label><select name="water_conditions"><option value="">Not recorded</option>${["Mostly open","Partly frozen","Mostly frozen","Completely frozen","Varies by waterbody"].map(v=>`<option value="${v}" ${weather.water_conditions===v?"selected":""}>${v}</option>`).join("")}</select></div>
+          <div class="field"><label>Water notes</label><textarea name="water_notes" rows="2" placeholder="Describe lakes, rivers, ponds, and wetlands">${escapeHtml(weather.water_notes || "")}</textarea></div>
+          <div class="field"><label>Other weather notes</label><textarea name="additional_notes" rows="2">${escapeHtml(weather.additional_notes || "")}</textarea></div>
+          <div class="actions"><button class="button" type="submit">Save weather observations</button><span class="helper" id="participant-weather-message" role="status" aria-live="polite"></span></div>
+        </form>
+      </details>
       <details class="card span-12 collapse-card"><summary>Effort for this submission</summary>
         <div class="eyebrow">Submission effort</div>
         <p class="helper"><strong>Important:</strong> Do not include time or distance already entered on any checklist. Enter only additional effort for this submission. Durations use HH:MM; distances are in kilometres.</p>
@@ -535,6 +582,61 @@ async function openObservationEditor(submissionId, countYear) {
       maximum_parties: maximum
     }, {onConflict:"submission_id"});
     message.textContent = error ? "Could not save party counts: " + error.message : "Minimum and maximum party counts saved.";
+  });
+  const participantRows = document.getElementById("additional-participant-rows");
+  const participantRowHtml = index => `<div class="additional-participant-row card" data-participant-row style="margin:10px 0;padding:14px">
+    <div class="field"><label>Name</label><input name="participant_name" type="text" maxlength="160" required></div>
+    <div class="field"><label>Email (optional)</label><input name="participant_email" type="email" maxlength="254"></div>
+    <fieldset class="field"><legend>Receive the final report?</legend><label class="check-row"><input type="radio" name="participant_report_${index}" value="yes" checked> Yes</label><label class="check-row"><input type="radio" name="participant_report_${index}" value="no"> No</label></fieldset>
+    <button class="button small secondary remove-additional-participant" type="button">Remove person</button>
+  </div>`;
+  document.getElementById("add-additional-participant")?.addEventListener("click", () => {
+    const index = participantRows.querySelectorAll("[data-participant-row]").length + Date.now();
+    participantRows.insertAdjacentHTML("beforeend", participantRowHtml(index));
+  });
+  participantRows?.addEventListener("click", event => {
+    if (event.target.closest(".remove-additional-participant")) event.target.closest("[data-participant-row]")?.remove();
+  });
+  document.getElementById("save-additional-participants")?.addEventListener("click", async () => {
+    const message = document.getElementById("additional-participants-message");
+    const rows = [...participantRows.querySelectorAll("[data-participant-row]")];
+    const records = rows.map(row => ({
+      submission_id: submissionId,
+      name: row.querySelector('[name="participant_name"]').value.trim(),
+      email: row.querySelector('[name="participant_email"]').value.trim() || null,
+      receive_final_report: row.querySelector('input[type="radio"]:checked')?.value === "yes",
+      sort_order: rows.indexOf(row)
+    }));
+    if (records.some(row => !row.name)) { message.textContent = "Enter a name for each additional participant."; return; }
+    message.textContent = "Saving participants…";
+    const removed = await supabase.from("submission_participants").delete().eq("submission_id", submissionId);
+    if (removed.error) { message.textContent = "Could not update participants: " + removed.error.message; return; }
+    const saved = records.length ? await supabase.from("submission_participants").insert(records) : {error:null};
+    message.textContent = saved.error ? "Could not save participants: " + saved.error.message : "Additional participants saved.";
+  });
+  document.getElementById("participant-weather-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const message = document.getElementById("participant-weather-message");
+    const numericFields = ["low_temperature_c","high_temperature_c","wind_speed_kmh","beaufort_scale","snow_depth_cm"];
+    const payload = {submission_id:submissionId};
+    for (const field of numericFields) {
+      const raw = values.get(field);
+      payload[field] = raw === "" ? null : Number(raw);
+      if (payload[field] !== null && !Number.isFinite(payload[field])) { message.textContent = "Check the numeric weather fields."; return; }
+    }
+    if (payload.low_temperature_c !== null && payload.high_temperature_c !== null && payload.low_temperature_c > payload.high_temperature_c) {
+      message.textContent = "The low temperature cannot be higher than the high temperature."; return;
+    }
+    if (payload.wind_speed_kmh !== null && payload.wind_speed_kmh < 0 || payload.snow_depth_cm !== null && payload.snow_depth_cm < 0) {
+      message.textContent = "Wind speed and snow depth cannot be negative."; return;
+    }
+    for (const field of ["temperature_changes","wind_direction","wind_notes","sky_conditions","precipitation_type","precipitation_pattern","ground_cover","water_conditions","water_notes","additional_notes"]) {
+      payload[field] = String(values.get(field) || "").trim() || null;
+    }
+    message.textContent = "Saving weather observations…";
+    const {error} = await supabase.from("submission_weather").upsert(payload,{onConflict:"submission_id"});
+    message.textContent = error ? "Could not save weather: " + error.message : "Weather observations saved.";
   });
   document.getElementById("new-checklist-form")?.addEventListener("submit", async event => {
     event.preventDefault();
@@ -1462,7 +1564,51 @@ async function openCompilerSubmission(submissionId) {
   }).join("");
   const activeYearResult = await supabase.from("count_years").select("id,count_date").eq("is_active", true).maybeSingle();
   const activeCountYear = activeYearResult.data;
-  const compilerPartyEffortResult = await supabase.from("submission_party_counts")
+  const [compilerPartyEffortResult, compilerParticipantsResult, compilerWeatherResult] = await Promise.all([
+    supabase.from("submission_party_counts").select("minimum_parties,maximum_parties").eq("submission_id", submissionId).maybeSingle(),
+    supabase.from("submission_participants").select("name,email,receive_final_report,sort_order").eq("submission_id", submissionId).order("sort_order"),
+    supabase.from("submission_weather").select("*").eq("submission_id", submissionId).maybeSingle()
+  ]);
+  if (compilerParticipantsResult.error || compilerWeatherResult.error) {
+    const detailError = compilerParticipantsResult.error || compilerWeatherResult.error;
+    app.innerHTML = `<section class="card"><h2>Could not load participant or weather details</h2><p class="empty-note">${escapeHtml(detailError.message)}</p><button class="button secondary" id="compiler-back" type="button">Back to queue</button></section>`;
+    document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+    return;
+  }
+  const compilerParticipants = compilerParticipantsResult.data || [];
+  const compilerWeather = compilerWeatherResult.data || {};
+  if (compilerPartyEffortResult.error) {
+    app.innerHTML = `<section class="card"><h2>Could not load subarea party counts</h2><p class="empty-note">${escapeHtml(compilerPartyEffortResult.error.message)}</p><button class="button secondary" id="compiler-back" type="button">Back to queue</button></section>`;
+    document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+    return;
+  }
+  /* Existing party-count editor continues below. */
+  const compilerPartyEffort = compilerPartyEffortResult.data;
+  const defaultChecklistDate = activeCountYear?.count_date || "";
+  app.innerHTML = `
+    <section class="page-head"><div><div class="eyebrow">Compiler review · ${escapeHtml(submission.status)}</div><h1>Submission details.</h1><p class="lede">Review the source records and make corrections where needed. Changes are saved to the database.</p></div><span class="pill">Compiler tools</span></section>
+    <section class="grid">
+      ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
+      <article class="card span-12">
+        <div class="eyebrow">Additional participants</div><h2 style="margin-top:7px">People who took part</h2>
+        ${compilerParticipants.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Final report</th></tr></thead><tbody>${compilerParticipants.map(person=>`<tr><td>${escapeHtml(person.name)}</td><td>${escapeHtml(person.email || "—")}</td><td>${person.receive_final_report ? "Yes" : "No"}</td></tr>`).join("")}</tbody></table></div>` : '<p class="empty-note">No additional participants were listed.</p>'}
+      </article>
+      <article class="card span-12">
+        <div class="eyebrow">Weather observations</div><h2 style="margin-top:7px">Subarea weather report</h2>
+        ${compilerWeather.id ? `<div class="table-wrap"><table><tbody>
+          <tr><th>Temperature</th><td>${compilerWeather.low_temperature_c ?? "—"} to ${compilerWeather.high_temperature_c ?? "—"} °C ${escapeHtml(compilerWeather.temperature_changes || "")}</td></tr>
+          <tr><th>Wind</th><td>${compilerWeather.wind_speed_kmh == null ? "—" : compilerWeather.wind_speed_kmh + " km/h"} · ${escapeHtml(compilerWeather.wind_direction || "direction not recorded")} · Beaufort ${compilerWeather.beaufort_scale ?? "—"} · ${escapeHtml(compilerWeather.wind_notes || "")}</td></tr>
+          <tr><th>Sky</th><td>${escapeHtml(compilerWeather.sky_conditions || "—")}</td></tr>
+          <tr><th>Precipitation</th><td>${escapeHtml([compilerWeather.precipitation_type,compilerWeather.precipitation_pattern].filter(Boolean).join(" · ") || "—")}</td></tr>
+          <tr><th>Snow and ground</th><td>${compilerWeather.snow_depth_cm == null ? "—" : compilerWeather.snow_depth_cm + " cm"} · ${escapeHtml(compilerWeather.ground_cover || "—")}</td></tr>
+          <tr><th>Water</th><td>${escapeHtml([compilerWeather.water_conditions,compilerWeather.water_notes].filter(Boolean).join(" · ") || "—")}</td></tr>
+          <tr><th>Other notes</th><td>${escapeHtml(compilerWeather.additional_notes || "—")}</td></tr>
+        </tbody></table></div>` : '<p class="empty-note">No weather observations were submitted for this subarea.</p>'}
+      </article>
+      <article class="card span-12">
+        <div class="eyebrow">Subarea party counts</div><h2 style="margin-top:7px">Minimum and maximum parties</h2>
+        <p class="helper">These values are the figures reported for this participant's submission. The compiler can correct them here. The minimum and maximum refer to the fewest and greatest number of parties active simultaneously.</p>
+        <form id="compiler-party-effort-form" class="auth-form">
     .select("minimum_parties,maximum_parties")
     .eq("submission_id", submissionId).maybeSingle();
   if (compilerPartyEffortResult.error) {
