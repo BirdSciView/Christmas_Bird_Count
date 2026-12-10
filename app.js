@@ -1335,6 +1335,28 @@ function adminPage() {
     <section class="card"><p class="empty-note">Checking your compiler access…</p></section>`;
 }
 
+function makeCompilerWindowsCollapsible() {
+  app.querySelectorAll("article.card").forEach(card => {
+    const heading = card.querySelector(".section-title h2, h2, .eyebrow");
+    const label = heading?.textContent.trim() ||
+      (card.querySelector(".stat-row") ? "Submission summary" : "Compiler tools");
+
+    const panel = document.createElement("details");
+    panel.className = card.className + " collapse-card compiler-window";
+    panel.open = true;
+
+    const summary = document.createElement("summary");
+    summary.textContent = label;
+
+    const content = document.createElement("div");
+    content.className = "compiler-window-content";
+
+    while (card.firstChild) content.appendChild(card.firstChild);
+    panel.append(summary, content);
+    card.replaceWith(panel);
+  });
+}
+
 async function setupCompilerPortal() {
   const supabase = window.cbcSupabase;
   if (!supabase) {
@@ -1372,7 +1394,7 @@ async function setupCompilerPortal() {
   const partyIds = [...new Set(items.map(item => item.party_id).filter(Boolean))];
   let parties = [];
   if (partyIds.length) {
-    const { data, error } = await supabase.from("parties").select("id,party_name,area_id,subarea_id").in("id", partyIds);
+    const { data, error } = await supabase.from("parties").select("id,party_name,area_id,subarea_id,count_year_id,leader_id").in("id", partyIds);
     if (error) {
       app.innerHTML = `<section class="card"><h2>Couldn't load party details</h2><p class="empty-note">${escapeHtml(error.message)}</p></section>`;
       return;
@@ -1415,6 +1437,69 @@ async function setupCompilerPortal() {
   const partyMap = new Map(parties.map(item => [item.id, item]));
   const areaMap = new Map((areaResult.data || []).map(item => [item.id, item.name]));
   const subareaMap = new Map(activeSubareas.map(item => [item.id, item.name]));
+
+  // Build a participant-by-area roster for the active count year.
+  const activePartyIds = new Set(
+    parties.filter(party => activeYear && party.count_year_id === activeYear.id).map(party => party.id)
+  );
+  const activeSubmissionItems = items.filter(item => activePartyIds.has(item.party_id));
+  const activeSubmissionIds = activeSubmissionItems.map(item => item.id);
+  const activeLeaderIds = [...new Set(
+    parties.filter(party => activePartyIds.has(party.id)).map(party => party.leader_id).filter(Boolean)
+  )];
+
+  let primaryParticipants = [];
+  if (activeLeaderIds.length) {
+    const result = await supabase.from("participants")
+      .select("id,display_name").in("id", activeLeaderIds);
+    if (result.error) {
+      app.innerHTML = `<section class="card"><h2>Couldn't load participant names</h2><p class="empty-note">${escapeHtml(result.error.message)}</p></section>`;
+      return;
+    }
+    primaryParticipants = result.data || [];
+  }
+
+  let additionalParticipants = [];
+  if (activeSubmissionIds.length) {
+    const result = await supabase.from("submission_participants")
+      .select("submission_id,name,sort_order")
+      .in("submission_id", activeSubmissionIds)
+      .order("sort_order");
+    if (result.error) {
+      app.innerHTML = `<section class="card"><h2>Couldn't load additional participants</h2><p class="empty-note">${escapeHtml(result.error.message)}</p></section>`;
+      return;
+    }
+    additionalParticipants = result.data || [];
+  }
+
+  const primaryParticipantMap = new Map(
+    primaryParticipants.map(person => [person.id, person.display_name])
+  );
+  const additionalBySubmission = new Map();
+  additionalParticipants.forEach(person => {
+    if (!additionalBySubmission.has(person.submission_id)) {
+      additionalBySubmission.set(person.submission_id, []);
+    }
+    additionalBySubmission.get(person.submission_id).push(person.name);
+  });
+
+  const participantRosterRows = activeSubmissionItems.flatMap(item => {
+    const party = partyMap.get(item.party_id);
+    if (!party) return [];
+    const area = areaMap.get(party.area_id) || "Area not found";
+    const subarea = subareaMap.get(party.subarea_id) || "Subarea not found";
+    const leaderName = primaryParticipantMap.get(party.leader_id) || "Submitting participant";
+    const names = [leaderName, ...(additionalBySubmission.get(item.id) || [])];
+    return names.map(name => `
+      <tr>
+        <td><strong>${escapeHtml(name)}</strong></td>
+        <td>${escapeHtml(party.party_name || "—")}</td>
+        <td>${escapeHtml(area)}</td>
+        <td>${escapeHtml(subarea)}</td>
+        <td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td>
+      </tr>`);
+  }).join("") || '<tr><td colspan="5" class="empty-note">No participant names have been recorded for the active count year yet.</td></tr>';
+
   const submissionMap = new Map(items.map(item => [item.id, item]));
   const submittedSubareaTotals = new Map();
   submissionPartyCounts.forEach(row => {
@@ -1463,12 +1548,18 @@ async function setupCompilerPortal() {
         <div class="table-wrap"><table><thead><tr><th>Party / area</th><th>Source</th><th>Status</th><th>Created</th><th>Review</th></tr></thead><tbody>${rows}</tbody></table></div>
       </article>
       <article class="card span-12">
+        <div class="section-title"><div><h2>Participants by count area</h2><span class="helper">${activeYear ? escapeHtml(activeYear.count_name || String(activeYear.year)) : "No active count year"}</span></div></div>
+        <p class="helper">Everyone listed on submissions for the active count year, including the submitting participant and additional participants.</p>
+        <div class="table-wrap"><table><thead><tr><th>Participant</th><th>Party / team</th><th>Area</th><th>Subarea</th><th>Submission status</th></tr></thead><tbody>${participantRosterRows}</tbody></table></div>
+      </article>
+      <article class="card span-12">
         <div class="section-title"><div><h2>Subarea party coverage</h2><span class="helper">${activeYear ? escapeHtml(activeYear.count_name || String(activeYear.year)) : "No active count year"}</span></div></div>
         <p class="helper">These totals add the minimum and maximum figures from each pending or approved participant submission in the subarea. Drafts are excluded. The public results page uses approved submissions only.</p>
         <div class="table-wrap"><table><thead><tr><th>Subarea</th><th>Minimum parties</th><th>Maximum parties</th><th>Status</th></tr></thead><tbody>${coverageRows}</tbody></table></div>
       </article>
       <article class="card span-12"><div class="section-title"><h2>Compiler account</h2></div><p class="empty-note">Select Review beside a submission to inspect and edit its observations.</p><button class="button secondary" id="compiler-signout" type="button">Sign out</button><p class="helper" id="compiler-message" role="status" aria-live="polite"></p></article>
     </section>`;
+  makeCompilerWindowsCollapsible();
   document.querySelectorAll(".compiler-open").forEach(button => button.addEventListener("click", () => openCompilerSubmission(button.dataset.submissionId)));
 
   document.getElementById("compiler-refresh")?.addEventListener("click", setupCompilerPortal);
@@ -1677,6 +1768,7 @@ async function openCompilerSubmission(submissionId) {
       </article>
     </section>`;
   document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+  makeCompilerWindowsCollapsible();
   document.getElementById("compiler-party-effort-form")?.addEventListener("submit", async event => {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
