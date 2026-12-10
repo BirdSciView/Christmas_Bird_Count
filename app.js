@@ -1796,7 +1796,11 @@ async function openCompilerSubmission(submissionId) {
         throw new Error("eBird did not provide a usable observation date for this checklist.");
       }
       if (!locationName) {
-        throw new Error("eBird did not provide a location name for this checklist.");
+        const locationDebug = Object.entries(imported)
+          .filter(([key, value]) => /loc|site|place|name|geo|coord/i.test(key) && value !== null && value !== undefined)
+          .map(([key, value]) => key + "=" + (typeof value === "object" ? JSON.stringify(value).slice(0, 300) : String(value).slice(0, 160)))
+          .join("; ");
+        throw new Error("eBird location diagnostic — returned checklist fields: " + Object.keys(imported).join(", ") + ". Location-related values: " + (locationDebug || "none") + ". Please send me this complete message.");
       }
       const codes = [...new Set(imported.observations.map(item => item.speciesCode).filter(Boolean))];
       if (!codes.length) throw new Error("This checklist contains no importable species records.");
