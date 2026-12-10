@@ -1531,7 +1531,7 @@ async function setupCompilerPortal() {
     const location = [area, subarea].filter(Boolean).join(" · ") || "Area not found";
     const label = party?.party_name || location;
     const date = item.submitted_at || item.created_at;
-    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml((item.submission_type || "unknown").replaceAll("_", " "))}</td><td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td><td>${date ? new Date(date).toLocaleDateString() : "—"}</td><td><div class="actions"><button class="button small secondary compiler-open" data-submission-id="${item.id}" type="button">Review</button><button class="button small secondary compiler-delete" data-submission-id="${item.id}" data-submission-label="${escapeHtml(label)}" type="button">Delete</button></div></td></tr>`;
+    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml((item.submission_type || "unknown").replaceAll("_", " "))}</td><td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td><td>${date ? new Date(date).toLocaleDateString() : "—"}</td><td><div class="actions"><button class="button small secondary compiler-open" data-submission-id="${item.id}" type="button">Review</button><button class="button small secondary compiler-delete" data-submission-id="${item.id}" data-submission-label="${escapeHtml(label)}" type="button">Delete</button></div><p class="helper compiler-delete-status" id="delete-status-${item.id}" role="status" aria-live="polite"></p></td></tr>`;
   }).join("") : '<tr><td colspan="5" class="empty-note">No submissions have been created yet.</td></tr>';
 
   app.innerHTML = `
@@ -1565,31 +1565,33 @@ async function setupCompilerPortal() {
     const submissionId = button.dataset.submissionId;
     const label = button.dataset.submissionLabel || "this submission";
     if (!window.confirm("Permanently delete " + label + " and all checklists, observations, effort, participant details, and weather records attached to it? This cannot be undone.")) return;
+    const status = document.getElementById("delete-status-" + submissionId);
+    const setStatus = text => { if (status) status.textContent = text; };
     button.disabled = true;
-    const message = document.getElementById("compiler-message");
-    if (message) message.textContent = "Deleting submission…";
-    const childDeletes = [
-      ["checklists", "submission_id"],
-      ["effort", "submission_id"],
-      ["submission_party_counts", "submission_id"],
-      ["submission_participants", "submission_id"],
-      ["submission_weather", "submission_id"]
-    ];
-    for (const [table, column] of childDeletes) {
-      const result = await supabase.from(table).delete().eq(column, submissionId);
-      if (result.error) {
-        button.disabled = false;
-        if (message) message.textContent = "Could not delete submission (" + table + "): " + result.error.message;
-        return;
+    setStatus("Deleting submission…");
+    try {
+      const childDeletes = [
+        ["checklists", "submission_id"],
+        ["effort", "submission_id"],
+        ["submission_party_counts", "submission_id"],
+        ["submission_participants", "submission_id"],
+        ["submission_weather", "submission_id"]
+      ];
+      for (const [table, column] of childDeletes) {
+        setStatus("Deleting " + table + "…");
+        const result = await supabase.from(table).delete().eq(column, submissionId);
+        if (result.error) throw new Error(table + ": " + result.error.message);
       }
-    }
-    const removed = await supabase.from("submissions").delete().eq("id", submissionId).select("id").maybeSingle();
-    if (removed.error || !removed.data) {
+      setStatus("Deleting submission record…");
+      const removed = await supabase.from("submissions").delete().eq("id", submissionId).select("id").maybeSingle();
+      if (removed.error) throw new Error("submissions: " + removed.error.message);
+      if (!removed.data) throw new Error("No submission was deleted. Check compiler permissions.");
+      setStatus("Deleted. Refreshing queue…");
+      await setupCompilerPortal();
+    } catch (error) {
       button.disabled = false;
-      if (message) message.textContent = "Could not delete submission: " + (removed.error?.message || "No submission was deleted. Check compiler permissions.");
-      return;
+      setStatus("Deletion failed: " + (error?.message || String(error)));
     }
-    await setupCompilerPortal();
   }));
 
   document.getElementById("compiler-refresh")?.addEventListener("click", setupCompilerPortal);
