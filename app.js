@@ -1320,7 +1320,10 @@ async function setupParticipantPortal() {
       const { data, error } = await supabase.auth.signUp({
         email: values.get("email"),
         password: values.get("password"),
-        options: { data: { display_name: values.get("name").trim() } }
+        options: {
+          data: { display_name: values.get("name").trim() },
+          emailRedirectTo: "https://birdsciview.github.io/Christmas_Bird_Count/#/submit"
+        }
       });
       if (error) {
         message.textContent = error.message;
