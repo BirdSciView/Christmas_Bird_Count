@@ -1322,7 +1322,7 @@ async function setupParticipantPortal() {
         password: values.get("password"),
         options: {
           data: { display_name: values.get("name").trim() },
-          emailRedirectTo: "https://birdsciview.github.io/Christmas_Bird_Count/#/submit"
+          emailRedirectTo: "https://cambridgebirdcount.ca/#/submit"
         }
       });
       if (error) {
