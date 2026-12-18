@@ -1031,6 +1031,94 @@ async function openObservationEditor(submissionId, countYear) {
   document.querySelectorAll(".view-checklist").forEach(button => button.addEventListener("click", () => showChecklistObservations(button.dataset.checklistId, submissionId)));
 }
 
+function setupSpeciesAutocomplete({input, hidden, results, includeUnusual, help, supabase}) {
+  if (!input || !hidden || !results || !includeUnusual || !help) return;
+  let sequence = 0;
+  let activeIndex = -1;
+  let matches = [];
+  const close = () => {
+    results.hidden = true;
+    results.innerHTML = "";
+    input.setAttribute("aria-expanded", "false");
+    activeIndex = -1;
+  };
+  const choose = item => {
+    hidden.value = item.id;
+    input.value = item.common_name;
+    close();
+    help.textContent = item.scientific_name
+      ? item.common_name + " — " + item.scientific_name
+      : "Selected: " + item.common_name;
+  };
+  const render = () => {
+    results.innerHTML = matches.map((item, index) =>
+      `<button type="button" class="species-suggestion${index === activeIndex ? " active" : ""}" role="option" aria-selected="${index === activeIndex}" data-index="${index}"><strong>${escapeHtml(item.common_name)}</strong>${item.scientific_name ? `<span>${escapeHtml(item.scientific_name)}</span>` : ""}</button>`
+    ).join("");
+    results.hidden = matches.length === 0;
+    input.setAttribute("aria-expanded", matches.length ? "true" : "false");
+    results.querySelectorAll(".species-suggestion").forEach(button => {
+      button.addEventListener("click", () => choose(matches[Number(button.dataset.index)]));
+    });
+  };
+  async function search() {
+    const term = input.value.trim();
+    hidden.value = "";
+    const current = ++sequence;
+    if (term.length < 2) {
+      close();
+      help.textContent = "Start typing at least 2 letters. Select a match from the list.";
+      return;
+    }
+    help.textContent = "Searching…";
+    const safeTerm = term.replace(/[%_(),]/g, " ").trim();
+    let query = supabase.from("species")
+      .select("id,common_name,scientific_name,ebird_code")
+      .eq("is_active", true)
+      .or(`common_name.ilike.%${safeTerm}%,scientific_name.ilike.%${safeTerm}%`)
+      .order("common_name")
+      .limit(50);
+    if (!includeUnusual.checked) query = query.eq("is_ontario", true);
+    const {data, error} = await query;
+    if (current !== sequence) return;
+    if (error) {
+      close();
+      help.textContent = "Search failed: " + error.message;
+      return;
+    }
+    matches = data || [];
+    activeIndex = -1;
+    render();
+    help.textContent = matches.length
+      ? `${matches.length} match(es) shown${matches.length === 50 ? " (first 50)" : ""}. ${includeUnusual.checked ? "Full taxonomy" : "Ontario taxa"}.`
+      : "No matches. Try another spelling or enable the expanded search.";
+  }
+  input.addEventListener("input", search);
+  includeUnusual.addEventListener("change", search);
+  input.addEventListener("keydown", event => {
+    if (results.hidden) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      activeIndex = Math.min(activeIndex + 1, matches.length - 1);
+      render();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      activeIndex = Math.max(activeIndex - 1, 0);
+      render();
+    } else if (event.key === "Enter" && activeIndex >= 0) {
+      event.preventDefault();
+      choose(matches[activeIndex]);
+    } else if (event.key === "Escape") {
+      close();
+    }
+  });
+  input.addEventListener("blur", () => setTimeout(() => {
+    if (!results.contains(document.activeElement)) close();
+  }, 120));
+  input.addEventListener("focus", () => {
+    if (matches.length && !hidden.value) render();
+  });
+}
+
 async function showChecklistObservations(checklistId, submissionId) {
   const supabase = window.cbcSupabase;
   const { data: checklist, error: checklistError } = await supabase.from("checklists").select("location_name,observation_date,count_period").eq("id", checklistId).single();
@@ -1069,9 +1157,8 @@ async function showChecklistObservations(checklistId, submissionId) {
       <article class="card span-12 observation-entry-card">
         <div class="eyebrow">New observation</div><h2 style="margin-top:7px">Find a species</h2>
         <form id="observation-form" class="auth-form observation-form">
-          <div class="field"><label for="species-search">Species name</label><input id="species-search" type="search" autocomplete="off" placeholder="e.g. Northern Cardinal" required><span class="helper" id="species-search-help">Ontario taxa are shown by default. Enter at least 2 letters to search.</span></div>
+          <div class="field species-autocomplete"><label for="species-search">Species</label><input id="species-search" type="search" autocomplete="off" placeholder="Type a common or scientific name…" aria-autocomplete="list" aria-controls="species-suggestions" aria-expanded="false" required><input id="observation-species" type="hidden" name="species_id"><div id="species-suggestions" class="species-suggestions" role="listbox" hidden></div><span class="helper" id="species-search-help">Start typing at least 2 letters. Select a match from the list.</span></div>
           <label class="check-row"><input type="checkbox" id="include-unusual"> Include unusual and out-of-region taxa</label>
-          <div class="field"><label for="observation-species">Select species</label><select id="observation-species" name="species_id" required disabled><option value="">Search for a species first</option></select></div>
           <div class="observation-controls">
             <div class="field"><label for="observation-quantity">Exact number observed</label><input id="observation-quantity" name="quantity" type="number" min="1" step="1" value="1" inputmode="numeric"></div>
             <label class="check-row observation-check"><input type="checkbox" name="presence_only" id="presence-only"> Presence only (no count)</label>
@@ -1088,46 +1175,14 @@ async function showChecklistObservations(checklistId, submissionId) {
       </article>
     </section>`;
   document.getElementById("back-checklists")?.addEventListener("click", () => openObservationEditor(submissionId));
-  const speciesSearch = document.getElementById("species-search");
-  const speciesSelect = document.getElementById("observation-species");
-  const includeUnusual = document.getElementById("include-unusual");
-  const searchHelp = document.getElementById("species-search-help");
-  let searchSequence = 0;
-  async function searchSpecies() {
-    const term = speciesSearch.value.trim();
-    const sequence = ++searchSequence;
-    if (term.length < 2) {
-      speciesSelect.innerHTML = '<option value="">Enter at least 2 letters</option>';
-      speciesSelect.disabled = true;
-      searchHelp.textContent = "Ontario taxa are shown by default. Enter at least 2 letters to search.";
-      return;
-    }
-    searchHelp.textContent = "Searching…";
-    speciesSelect.disabled = true;
-    let query = supabase.from("species")
-      .select("id,common_name,scientific_name,ebird_code")
-      .eq("is_active", true)
-      .ilike("common_name", `%${term.replace(/[%_]/g, "")}%`)
-      .order("common_name")
-      .limit(50);
-    if (!includeUnusual.checked) query = query.eq("is_ontario", true);
-    const { data, error: searchError } = await query;
-    if (sequence !== searchSequence) return;
-    if (searchError) {
-      searchHelp.textContent = "Search failed: " + searchError.message;
-      return;
-    }
-    const matches = data || [];
-    speciesSelect.innerHTML = matches.length
-      ? '<option value="">Choose the matching species</option>' + matches.map(item => `<option value="${item.id}">${escapeHtml(item.common_name)}${item.scientific_name ? " — " + escapeHtml(item.scientific_name) : ""}</option>`).join("")
-      : '<option value="">No matching taxa found</option>';
-    speciesSelect.disabled = matches.length === 0;
-    searchHelp.textContent = matches.length
-      ? `${matches.length} match(es) shown${matches.length === 50 ? " (first 50)" : ""}. ${includeUnusual.checked ? "Full taxonomy" : "Ontario taxa"}.`
-      : "No matches. Try another spelling or enable the expanded search.";
-  }
-  speciesSearch.addEventListener("input", searchSpecies);
-  includeUnusual.addEventListener("change", searchSpecies);
+  setupSpeciesAutocomplete({
+    input: document.getElementById("species-search"),
+    hidden: document.getElementById("observation-species"),
+    results: document.getElementById("species-suggestions"),
+    includeUnusual: document.getElementById("include-unusual"),
+    help: document.getElementById("species-search-help"),
+    supabase
+  });
   const presence = document.getElementById("presence-only");
   const quantity = document.getElementById("observation-quantity");
   presence?.addEventListener("change", () => { quantity.disabled = presence.checked; quantity.required = !presence.checked; });
@@ -1703,9 +1758,8 @@ async function openCompilerSubmission(submissionId) {
         <details class="compiler-add-observation">
           <summary class="button secondary small">Add species observation</summary>
           <form class="auth-form compiler-observation-form" data-checklist-id="${checklist.id}">
-            <div class="field"><label>Species name</label><input class="compiler-species-search" type="search" autocomplete="off" placeholder="e.g. Northern Cardinal" required><span class="helper compiler-species-help">Ontario taxa shown by default. Enter at least 2 letters.</span></div>
+            <div class="field species-autocomplete"><label>Species</label><input class="compiler-species-search" type="search" autocomplete="off" placeholder="Type a common or scientific name…" aria-autocomplete="list" required><input class="compiler-species-select" type="hidden" name="species_id"><div class="compiler-species-suggestions species-suggestions" role="listbox" hidden></div><span class="helper compiler-species-help">Start typing at least 2 letters. Select a match from the list.</span></div>
             <label class="check-row"><input class="compiler-include-unusual" type="checkbox"> Include unusual and out-of-region taxa</label>
-            <div class="field"><label>Select species</label><select class="compiler-species-select" name="species_id" required disabled><option value="">Search for a species first</option></select></div>
             <div class="observation-controls">
               <div class="field"><label>Exact number observed</label><input class="compiler-new-quantity" name="quantity" type="number" min="1" step="1" value="1"></div>
               <label class="check-row observation-check"><input class="compiler-new-presence" name="presence_only" type="checkbox"> Presence only</label>
@@ -2213,38 +2267,14 @@ async function openCompilerSubmission(submissionId) {
     await openCompilerSubmission(submissionId);
   });
   document.querySelectorAll(".compiler-observation-form").forEach(form => {
-    const search = form.querySelector(".compiler-species-search");
-    const select = form.querySelector(".compiler-species-select");
-    const includeUnusual = form.querySelector(".compiler-include-unusual");
-    const help = form.querySelector(".compiler-species-help");
-    let sequence = 0;
-    async function searchSpecies() {
-      const term = search.value.trim();
-      const current = ++sequence;
-      if (term.length < 2) {
-        select.innerHTML = '<option value="">Enter at least 2 letters</option>';
-        select.disabled = true;
-        help.textContent = "Ontario taxa shown by default. Enter at least 2 letters.";
-        return;
-      }
-      help.textContent = "Searching…";
-      select.disabled = true;
-      let query = supabase.from("species").select("id,common_name,scientific_name,ebird_code")
-        .eq("is_active", true).ilike("common_name", `%${term.replace(/[%_]/g, "")}%`)
-        .order("common_name").limit(50);
-      if (!includeUnusual.checked) query = query.eq("is_ontario", true);
-      const { data, error } = await query;
-      if (current !== sequence) return;
-      if (error) { help.textContent = "Search failed: " + error.message; return; }
-      const matches = data || [];
-      select.innerHTML = matches.length
-        ? '<option value="">Choose the matching species</option>' + matches.map(item => `<option value="${item.id}">${escapeHtml(item.common_name)}${item.scientific_name ? " — " + escapeHtml(item.scientific_name) : ""}</option>`).join("")
-        : '<option value="">No matching taxa found</option>';
-      select.disabled = matches.length === 0;
-      help.textContent = matches.length ? `${matches.length} match(es) shown. ${includeUnusual.checked ? "Full taxonomy" : "Ontario taxa"}.` : "No matches. Try another spelling or enable expanded search.";
-    }
-    search.addEventListener("input", searchSpecies);
-    includeUnusual.addEventListener("change", searchSpecies);
+    setupSpeciesAutocomplete({
+      input: form.querySelector(".compiler-species-search"),
+      hidden: form.querySelector(".compiler-species-select"),
+      results: form.querySelector(".compiler-species-suggestions"),
+      includeUnusual: form.querySelector(".compiler-include-unusual"),
+      help: form.querySelector(".compiler-species-help"),
+      supabase
+    });
     const presence = form.querySelector(".compiler-new-presence");
     const quantity = form.querySelector(".compiler-new-quantity");
     presence.addEventListener("change", () => {
