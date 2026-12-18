@@ -1192,6 +1192,11 @@ async function showChecklistObservations(checklistId, submissionId) {
     const presenceOnly = values.get("presence_only") === "on";
     const qty = Number(values.get("quantity"));
     const message = document.getElementById("observation-message");
+    if (!values.get("species_id")) {
+      message.textContent = "Search for a species and select it from the matching list.";
+      speciesSearch.focus();
+      return;
+    }
     if (!presenceOnly && (!Number.isInteger(qty) || qty < 1)) {
       message.textContent = "Enter a whole-number count greater than zero, or choose presence only.";
       return;
