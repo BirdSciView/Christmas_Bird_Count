@@ -21,3 +21,13 @@
 .collapse-card>*:not(summary){margin-left:22px;margin-right:22px}
 .collapse-card>*:last-child{margin-bottom:22px}
 .collapse-card>summary+*{margin-top:0}
+
+/* Unified searchable species picker */
+.species-autocomplete{position:relative}
+.species-suggestions{position:absolute;z-index:20;top:calc(100% - 26px);left:0;right:0;max-height:280px;overflow-y:auto;background:#fffefa;border:1px solid #cbd5c9;border-radius:0 0 10px 10px;box-shadow:0 8px 20px rgba(24,45,32,.14)}
+.species-suggestions[hidden]{display:none}
+.species-suggestion{display:flex;width:100%;flex-direction:column;align-items:flex-start;gap:3px;padding:11px 13px;border:0;border-bottom:1px solid #edf0e8;background:transparent;text-align:left;font: .88rem "DM Sans",sans-serif;color:var(--ink);cursor:pointer}
+.species-suggestion:last-child{border-bottom:0}
+.species-suggestion:hover,.species-suggestion.active{background:#edf2eb}
+.species-suggestion strong{color:var(--forest)}
+.species-suggestion span{font-size:.75rem;color:var(--muted);font-style:italic}
