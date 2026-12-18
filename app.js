@@ -505,8 +505,8 @@ async function openObservationEditor(submissionId, countYear) {
           <div class="actions"><button class="button" type="submit">Save weather observations</button><span class="helper" id="participant-weather-message" role="status" aria-live="polite"></span></div>
         </form>
       </details>
-      <details class="card span-12 collapse-card"><summary>Effort for this submission</summary>
-        <div class="eyebrow">Submission effort</div>
+      <details class="card span-12 collapse-card"><summary>Effort for this submission (excluding checklist effort)</summary>
+        <div class="eyebrow">Additional submission effort (excluding checklist effort)</div>
         <p class="helper"><strong>Important:</strong> Do not include time or distance already entered on any checklist. Enter only additional effort for this submission. Durations use HH:MM; distances are in kilometres.</p>
         <form id="participant-effort-form" class="auth-form">
           <div class="field"><label>Start time</label><input name="start_time" type="time" value="${escapeHtml(effort?.start_time || "")}"></div>
@@ -1812,7 +1812,7 @@ async function openCompilerSubmission(submissionId) {
         </form>
       </article>
       <article class="card span-12">
-        <div class="eyebrow">Count effort</div><h2 style="margin-top:7px">Additional submission effort</h2>
+        <div class="eyebrow">Count effort</div><h2 style="margin-top:7px">Additional submission effort (excluding checklist effort)</h2>
         <p class="helper">Review effort not already reported on individual checklists. Do not duplicate checklist time or distance. All duration fields are entered as <strong>HH:MM</strong> (hours:minutes), for example 02:30. Distances are in kilometres.</p>
         <form id="compiler-effort-form" class="auth-form">
           <div class="field"><label for="effort-start-time">Start time</label><input id="effort-start-time" name="start_time" type="time" value="${escapeHtml(effort?.start_time || "")}"></div>
