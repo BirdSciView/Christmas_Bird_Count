@@ -304,14 +304,14 @@ async function setupPublicResults() {
     </article>
     <article class="card span-12 results-leaderboard">
       <div class="section-title"><h2>Most-reported species</h2><span class="helper">Count-day totals · Top 8</span></div>
+      <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(180px,1fr);gap:10px;margin:12px 0">
+        <div class="field"><label for="species-search">Search species</label><input id="species-search" type="search" placeholder="Type a species name…"></div>
+        <div class="field"><label for="species-sort">Sort by</label><select id="species-sort"><option value="number">Number (most to fewest)</option><option value="species">Species (A–Z)</option><option value="number-asc">Number (fewest to most)</option></select></div>
+      </div>
+      ${allSpecies.length > 8 ? '<div class="actions" style="margin:0 0 14px"><button class="button secondary" id="species-see-all" type="button">See all species</button></div>' : ""}
       <div class="bar-list">${speciesHtml}</div>
-      ${allSpecies.length > 8 ? '<div class="actions" style="margin-top:14px"><button class="button secondary" id="species-see-all" type="button">See all species</button></div>' : ""}
       <div id="species-directory" hidden style="margin-top:18px">
         <div class="section-title"><h3>All observed species</h3><span class="helper" id="species-directory-count">${allSpecies.length} species</span></div>
-        <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(180px,1fr);gap:10px;margin-bottom:14px">
-          <div class="field"><label for="species-search">Search species</label><input id="species-search" type="search" placeholder="Type a species name…"></div>
-          <div class="field"><label for="species-sort">Sort by</label><select id="species-sort"><option value="number">Number (most to fewest)</option><option value="species">Species (A–Z)</option><option value="number-asc">Number (fewest to most)</option></select></div>
-        </div>
         <div class="bar-list" id="species-directory-list"></div>
       </div>
     </article>
@@ -354,8 +354,16 @@ async function setupPublicResults() {
       searchInput?.focus();
     }
   });
-  searchInput?.addEventListener("input", renderSpeciesDirectory);
-  sortSelect?.addEventListener("change", renderSpeciesDirectory);
+  searchInput?.addEventListener("input", () => {
+    if (directory) directory.hidden = false;
+    if (seeAllButton) seeAllButton.textContent = "Hide species list";
+    renderSpeciesDirectory();
+  });
+  sortSelect?.addEventListener("change", () => {
+    if (directory) directory.hidden = false;
+    if (seeAllButton) seeAllButton.textContent = "Hide species list";
+    renderSpeciesDirectory();
+  });
 }
 function submitPage() {
   return `
