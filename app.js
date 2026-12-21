@@ -1648,7 +1648,7 @@ async function setupCompilerPortal() {
     const location = [area, subarea].filter(Boolean).join(" · ") || "Area not found";
     const label = party?.party_name || location;
     const date = item.submitted_at || item.created_at;
-    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml((item.submission_type || "unknown").replaceAll("_", " "))}</td><td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td><td>${date ? new Date(date).toLocaleDateString() : "—"}</td><td><div class="actions"><button class="button small secondary compiler-open" data-submission-id="${item.id}" type="button">Review</button><button class="button small secondary compiler-delete" data-submission-id="${item.id}" data-submission-label="${escapeHtml(label)}" type="button">Delete</button></div><p class="helper compiler-delete-status" id="delete-status-${item.id}" role="status" aria-live="polite"></p></td></tr>`;
+    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml((item.submission_type || "unknown").replaceAll("_", " "))}</td><td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td><td>${date ? new Date(date).toLocaleDateString() : "—"}</td><td><div class="actions"><button class="button small secondary compiler-open" data-submission-id="${item.id}" type="button">Review</button>${item.status === "draft" || item.status === "approved" ? `<button class="button small secondary compiler-send-pending" data-submission-id="${item.id}" data-current-status="${item.status}" data-submission-label="${escapeHtml(label)}" type="button">Send to pending</button>` : ""}<button class="button small secondary compiler-delete" data-submission-id="${item.id}" data-submission-label="${escapeHtml(label)}" type="button">Delete</button></div><p class="helper compiler-delete-status" id="delete-status-${item.id}" role="status" aria-live="polite"></p></td></tr>`;
   }).join("") : '<tr><td colspan="5" class="empty-note">No submissions have been created yet.</td></tr>';
 
   app.innerHTML = `
@@ -1661,7 +1661,7 @@ async function setupCompilerPortal() {
         <div class="stat"><div class="metric">${approved}</div><div class="metric-label">Approved</div></div>
       </div></article>
       <article class="card span-12"><div class="section-title"><h2>Submission queue</h2><button class="button secondary" id="compiler-refresh" type="button">Refresh queue</button></div>
-        <p class="helper">Drafts are shown for visibility but are not ready for review. Only approved submissions should contribute to official totals.</p>
+        <p class="helper">Use “Send to pending” to move a saved draft into the review queue, or to reopen an approved submission for review. Reopened submissions are removed from public totals until approved again.</p>
         <div class="table-wrap"><table><thead><tr><th>Party / area</th><th>Source</th><th>Status</th><th>Created</th><th>Review</th></tr></thead><tbody>${rows}</tbody></table></div>
       </article>
       <article class="card span-12">
@@ -1679,6 +1679,36 @@ async function setupCompilerPortal() {
   makeCompilerNavigation([{label:"Overview",selector:".stat-row"},{label:"Submission queue",selector:".compiler-open"},{label:"Participants",selector:"h2:has(+ .helper)"},{label:"Subarea coverage",selector:"h2"}]);
   makeCompilerWindowsCollapsible();
   document.querySelectorAll(".compiler-open").forEach(button => button.addEventListener("click", () => openCompilerSubmission(button.dataset.submissionId)));
+  document.querySelectorAll(".compiler-send-pending").forEach(button => button.addEventListener("click", async () => {
+    const submissionId = button.dataset.submissionId;
+    const currentStatus = button.dataset.currentStatus;
+    const label = button.dataset.submissionLabel || "this submission";
+    const confirmation = currentStatus === "approved"
+      ? "Move " + label + " from approved back to pending review? It will be removed from public count totals until it is approved again."
+      : "Move " + label + " from draft to pending review?";
+    if (!window.confirm(confirmation)) return;
+    const status = document.getElementById("delete-status-" + submissionId);
+    button.disabled = true;
+    if (status) status.textContent = "Moving submission to pending…";
+    const { data, error } = await supabase.from("submissions")
+      .update({status:"pending"})
+      .eq("id", submissionId)
+      .eq("status", currentStatus)
+      .select("id,status")
+      .maybeSingle();
+    if (error) {
+      button.disabled = false;
+      if (status) status.textContent = "Could not update status: " + error.message;
+      return;
+    }
+    if (!data) {
+      if (status) status.textContent = "The status changed elsewhere. Refreshing queue…";
+      await setupCompilerPortal();
+      return;
+    }
+    await setupCompilerPortal();
+  }));
+
   document.querySelectorAll(".compiler-delete").forEach(button => button.addEventListener("click", async () => {
     const submissionId = button.dataset.submissionId;
     const label = button.dataset.submissionLabel || "this submission";
