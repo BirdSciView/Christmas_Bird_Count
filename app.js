@@ -361,7 +361,7 @@ function participantSignedIn(session, profile, countYear, areas, subareas, submi
     const party = partyMap.get(item.party_id);
     const location = party ? [areaMap.get(party.area_id), subareaMap.get(party.subarea_id)].filter(Boolean).join(" · ") : "Count area";
     const label = party?.party_name || location || "Count submission";
-    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml(item.submission_type.replace("_", " "))}</td><td><span class="status">${escapeHtml(item.status)}</span></td><td>${new Date(item.created_at).toLocaleDateString()}</td><td>${item.status === "draft" ? `<div class="actions"><button class="button small secondary open-observations" data-submission-id="${item.id}" type="button">Enter observations</button><button class="button small submit-review" data-submission-id="${item.id}" type="button">Submit for review</button></div><span class="helper" id="submit-message-${item.id}" role="status" aria-live="polite"></span>` : `<span class="helper">Editing locked while under review</span>`}</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml(item.submission_type.replace("_", " "))}</td><td><span class="status">${escapeHtml(item.status)}</span></td><td>${new Date(item.created_at).toLocaleDateString()}</td><td>${item.status === "draft" ? `<div class="actions"><button class="button small secondary open-observations" data-submission-id="${item.id}" type="button">Enter observations</button><button class="button small submit-review" data-submission-id="${item.id}" type="button">Submit for review</button></div><span class="helper" id="submit-message-${item.id}" role="status" aria-live="polite"></span>` : item.status === "approved" ? `<button class="button small secondary review-approved" data-submission-id="${item.id}" type="button">Review</button>` : `<span class="helper">Editing locked while under review</span>`}</td></tr>`;
   }).join("") : `<tr><td colspan="4" class="empty-note">You don't have any submissions yet. Start one below.</td></tr>`;
   return `
     <section class="page-head"><div><div class="eyebrow">Participant portal</div><h1>Welcome to the count.</h1><p class="lede">You're signed in as ${escapeHtml(email)}.</p></div><span class="pill"><span class="dot"></span> Signed in</span></section>
@@ -402,7 +402,12 @@ async function openObservationEditor(submissionId, countYear) {
   const failure = [submissionResult, checklistResult].find(result => result.error);
   if (failure) {
     app.innerHTML = `<section class="card"><h2>Couldn't open observations</h2><p class="empty-note">${escapeHtml(failure.error.message)}</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>`;
-    document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
+    if (readOnlyApproved) {
+    document.querySelectorAll("#app input, #app select, #app textarea").forEach(control => { control.disabled = true; });
+    document.querySelectorAll("#app button:not(#back-dashboard):not(.view-checklist)").forEach(button => { button.disabled = true; });
+    document.querySelectorAll("#app .participant-delete-checklist").forEach(button => button.remove());
+  }
+  document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
     return;
   }
   const submission = submissionResult.data;
@@ -435,8 +440,9 @@ async function openObservationEditor(submissionId, countYear) {
   }
   const additionalParticipants = participantsResult.data || [];
   const weather = weatherResult.data || {};
-  if (submission.status !== "draft") {
-    app.innerHTML = '<section class="card"><h2>This submission is read-only</h2><p class="empty-note">Only drafts can be edited.</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>';
+  const readOnlyApproved = submission.status === "approved";
+  if (submission.status !== "draft" && !readOnlyApproved) {
+    app.innerHTML = '<section class="card"><h2>This submission is read-only</h2><p class="empty-note">This submission is currently under review. You can review it again once it has been approved or returned to you.</p><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></section>';
     document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
     return;
   }
@@ -460,7 +466,8 @@ async function openObservationEditor(submissionId, countYear) {
   };
    app.innerHTML = `
     <div class="section-title"><button class="button secondary" id="back-dashboard" type="button">← Back to submissions</button><span class="helper">Your progress is saved as you go.</span></div>
-    <section class="page-head"><div><div class="eyebrow">Participant portal · draft</div><h1>Enter observations.</h1><p class="lede">Keep count-day and count-week records separate. Presence-only records are saved without a numeric count.</p></div><span class="pill">Draft submission</span></section>
+    <section class="page-head"><div><div class="eyebrow">Participant portal · ${readOnlyApproved ? "approved submission" : "draft"}</div><h1>${readOnlyApproved ? "Review your submission." : "Enter observations."}</h1><p class="lede">Keep count-day and count-week records separate. Presence-only records are saved without a numeric count.</p></div><span class="pill">${readOnlyApproved ? "Approved" : "Draft submission"}</span></section>
+    ${readOnlyApproved ? '<div class="callout"><strong>This submission has been approved.</strong> You can review your observations and effort below. Approved records cannot be edited.</div>' : ""}
     <section class="grid">
       <article class="card span-12">
         <div class="eyebrow">Subarea party counts</div><h2 style="margin-top:7px">Minimum and maximum parties</h2>
@@ -1295,6 +1302,7 @@ async function setupParticipantPortal() {
     }
     app.innerHTML = participantSignedIn(session, profile, countYear, areas, subareas, submissions, parties);
     document.querySelectorAll(".open-observations").forEach(button => button.addEventListener("click", () => openObservationEditor(button.dataset.submissionId, countYear)));
+  document.querySelectorAll(".review-approved").forEach(button => button.addEventListener("click", () => openObservationEditor(button.dataset.submissionId, countYear)));
     document.querySelectorAll(".submit-review").forEach(button => button.addEventListener("click", async () => {
       const submissionId = button.dataset.submissionId;
       const message = document.getElementById("submit-message-" + submissionId);
