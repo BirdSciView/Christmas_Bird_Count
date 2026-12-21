@@ -1456,6 +1456,16 @@ function makeCompilerWindowsCollapsible() {
   });
 }
 
+function makeCompilerNavigation(items) {
+  const pageHead=app.querySelector(".page-head"),content=app.querySelector(".grid");if(!pageHead||!content)return;
+  items.forEach((item,index)=>{const target=app.querySelector(item.selector);if(target)target.id="compiler-nav-"+index;item.id="compiler-nav-"+index;});
+  const layout=document.createElement("div");layout.className="compiler-layout";
+  const sidebar=document.createElement("aside");sidebar.className="compiler-sidebar";sidebar.setAttribute("aria-label","Compiler navigation");
+  sidebar.innerHTML=`<div class="compiler-sidebar-title">Workspace</div><nav>${items.filter(item=>app.querySelector("#"+item.id)).map(item=>`<a href="#${item.id}" data-target="${item.id}">${escapeHtml(item.label)}</a>`).join("")}</nav>`;
+  const main=document.createElement("div");main.className="compiler-content";app.insertBefore(layout,pageHead);layout.append(sidebar,main);main.append(pageHead,content);
+  sidebar.querySelectorAll("a[data-target]").forEach(link=>link.addEventListener("click",event=>{event.preventDefault();const target=document.getElementById(link.dataset.target);if(!target)return;target.scrollIntoView({behavior:"smooth",block:"start"});sidebar.querySelectorAll("a").forEach(item=>item.classList.toggle("active",item===link));}));
+}
+
 async function setupCompilerPortal() {
   const supabase = window.cbcSupabase;
   if (!supabase) {
@@ -1658,6 +1668,7 @@ async function setupCompilerPortal() {
       </article>
       <article class="card span-12"><div class="section-title"><h2>Compiler account</h2></div><p class="empty-note">Select Review beside a submission to inspect and edit its observations.</p><button class="button secondary" id="compiler-signout" type="button">Sign out</button><p class="helper" id="compiler-message" role="status" aria-live="polite"></p></article>
     </section>`;
+  makeCompilerNavigation([{label:"Overview",selector:".stat-row"},{label:"Submission queue",selector:".compiler-open"},{label:"Participants",selector:"h2:has(+ .helper)"},{label:"Subarea coverage",selector:"h2"}]);
   makeCompilerWindowsCollapsible();
   document.querySelectorAll(".compiler-open").forEach(button => button.addEventListener("click", () => openCompilerSubmission(button.dataset.submissionId)));
   document.querySelectorAll(".compiler-delete").forEach(button => button.addEventListener("click", async () => {
@@ -1898,6 +1909,7 @@ async function openCompilerSubmission(submissionId) {
       </article>
     </section>`;
   document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+  makeCompilerNavigation([{label:"Checklists",selector:".compiler-checklist"},{label:"Party counts",selector:"#compiler-party-effort-form"},{label:"Effort",selector:"#compiler-effort-form"},{label:"eBird checklist",selector:"#compiler-ebird-import-form"},{label:"Trip report",selector:"#compiler-ebird-trip-form"},{label:"New checklist",selector:"#compiler-new-checklist-form"},{label:"Notes & decision",selector:"#compiler-notes-field"}]);
   makeCompilerWindowsCollapsible();
   document.getElementById("compiler-party-effort-form")?.addEventListener("submit", async event => {
     event.preventDefault();
