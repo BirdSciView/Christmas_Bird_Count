@@ -45,3 +45,17 @@
 .compiler-content [id^="compiler-nav-"]{scroll-margin-top:18px}
 @media(max-width:900px){.compiler-layout{grid-template-columns:1fr;gap:14px}.compiler-sidebar{position:static;padding:10px 12px}.compiler-sidebar-title{padding-bottom:8px}.compiler-sidebar nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}.compiler-sidebar a{white-space:nowrap;padding:9px 11px;background:#f4f5ef}}
 @media(max-width:760px){.compiler-layout{gap:12px}.compiler-sidebar{border-radius:10px}.compiler-content>.page-head{margin-bottom:14px}}
+
+
+/* Participant submission actions: keep buttons visible on narrow phones */
+@media(max-width:600px){
+  .participant-submissions-wrap{overflow:visible}
+  .participant-submissions-table{display:block;width:100%}
+  .participant-submissions-table thead{display:none}
+  .participant-submissions-table tbody{display:grid;gap:12px}
+  .participant-submissions-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fffefa}
+  .participant-submissions-table td{display:block;min-width:0;white-space:normal;padding:4px 2px;border:0;font-size:.8rem}
+  .participant-submissions-table td:first-child,.participant-submissions-table td:last-child{grid-column:1/-1}
+  .participant-submissions-table td:last-child .actions{display:grid;grid-template-columns:1fr;gap:8px;margin-top:6px}
+  .participant-submissions-table td:last-child .button{width:100%;white-space:normal}
+}
