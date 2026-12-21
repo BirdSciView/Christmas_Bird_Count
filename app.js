@@ -1727,6 +1727,11 @@ async function openCompilerSubmission(submissionId) {
     return;
   }
   const submission = submissionResult.data;
+  const queueResult = await supabase.from("submissions").select("id,created_at").order("created_at", { ascending: false });
+  const reviewQueue = queueResult.error ? [] : (queueResult.data || []);
+  const currentQueueIndex = reviewQueue.findIndex(item => item.id === submissionId);
+  const previousSubmissionId = currentQueueIndex > 0 ? reviewQueue[currentQueueIndex - 1].id : null;
+  const nextSubmissionId = currentQueueIndex >= 0 && currentQueueIndex < reviewQueue.length - 1 ? reviewQueue[currentQueueIndex + 1].id : null;
   const partyResult = await supabase.from("parties")
     .select("id,party_name,area_id,subarea_id").eq("id", submission.party_id).single();
   if (partyResult.error) {
@@ -1831,7 +1836,7 @@ async function openCompilerSubmission(submissionId) {
   const compilerPartyEffort = compilerPartyEffortResult.data;
   const defaultChecklistDate = activeCountYear?.count_date || "";
   app.innerHTML = `
-    <section class="page-head"><div><div class="eyebrow">Compiler review · ${escapeHtml(submission.status)}</div><h1>Submission details.</h1><p class="lede">Review the source records and make corrections where needed. Changes are saved to the database.</p></div><span class="pill">Compiler tools</span></section>
+    <section class="page-head"><div><div class="eyebrow">Compiler review · ${escapeHtml(submission.status)}</div><h1>Submission details.</h1><p class="lede">Review the source records and make corrections where needed. Changes are saved to the database.</p></div><div class="actions compiler-review-nav"><button class="button secondary" id="compiler-dashboard" type="button">Dashboard</button><button class="button secondary" id="compiler-previous" type="button" ${previousSubmissionId ? "" : "disabled"}>Previous</button><button class="button secondary" id="compiler-next" type="button" ${nextSubmissionId ? "" : "disabled"}>Next</button></div></section>
     <section class="grid">
       ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
       <article class="card span-12">
@@ -1909,6 +1914,9 @@ async function openCompilerSubmission(submissionId) {
       </article>
     </section>`;
   document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+  document.getElementById("compiler-dashboard")?.addEventListener("click", setupCompilerPortal);
+  document.getElementById("compiler-previous")?.addEventListener("click", () => { if (previousSubmissionId) openCompilerSubmission(previousSubmissionId); });
+  document.getElementById("compiler-next")?.addEventListener("click", () => { if (nextSubmissionId) openCompilerSubmission(nextSubmissionId); });
   makeCompilerNavigation([{label:"Checklists",selector:".compiler-checklist"},{label:"Party counts",selector:"#compiler-party-effort-form"},{label:"Effort",selector:"#compiler-effort-form"},{label:"eBird checklist",selector:"#compiler-ebird-import-form"},{label:"Trip report",selector:"#compiler-ebird-trip-form"},{label:"New checklist",selector:"#compiler-new-checklist-form"},{label:"Notes & decision",selector:"#compiler-notes-field"}]);
   makeCompilerWindowsCollapsible();
   document.getElementById("compiler-party-effort-form")?.addEventListener("submit", async event => {
