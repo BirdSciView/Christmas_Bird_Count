@@ -1860,6 +1860,7 @@ async function setupCompilerPortal() {
     }
   }));
 
+  document.querySelectorAll("[data-export-kind]").forEach(button => button.addEventListener("click", () => cbcExportData(button.dataset.exportKind)));
   document.getElementById("compiler-refresh")?.addEventListener("click", setupCompilerPortal);
   document.getElementById("compiler-signout")?.addEventListener("click", async () => {
     const { error } = await supabase.auth.signOut();
