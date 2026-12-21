@@ -406,7 +406,7 @@ function participantSignedIn(session, profile, countYear, areas, subareas, submi
     const party = partyMap.get(item.party_id);
     const location = party ? [areaMap.get(party.area_id), subareaMap.get(party.subarea_id)].filter(Boolean).join(" · ") : "Count area";
     const label = party?.party_name || location || "Count submission";
-    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml(item.submission_type.replace("_", " "))}</td><td><span class="status">${escapeHtml(item.status)}</span></td><td>${new Date(item.created_at).toLocaleDateString()}</td><td>${item.status === "draft" ? `<div class="actions"><button class="button small secondary open-observations" data-submission-id="${item.id}" type="button">Enter observations</button><button class="button small submit-review" data-submission-id="${item.id}" type="button">Submit for review</button></div><span class="helper" id="submit-message-${item.id}" role="status" aria-live="polite"></span>` : item.status === "approved" ? `<button class="button small secondary review-approved" data-submission-id="${item.id}" type="button">Review</button>` : `<span class="helper">Editing locked while under review</span>`}</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml(item.submission_type.replace("_", " "))}</td><td><span class="status">${escapeHtml(item.status)}</span></td><td>${new Date(item.created_at).toLocaleDateString()}</td><td>${item.status === "draft" ? `<div class="actions"><button class="button small secondary open-observations" data-submission-id="${item.id}" type="button">Enter observations</button><button class="button small submit-review" data-submission-id="${item.id}" type="button">Submit for review</button><button class="button small danger participant-delete-submission" data-submission-id="${item.id}" type="button">Delete draft</button></div><span class="helper" id="submit-message-${item.id}" role="status" aria-live="polite"></span>` : item.status === "approved" ? `<button class="button small secondary review-approved" data-submission-id="${item.id}" type="button">Review</button>` : `<span class="helper">Editing locked while under review</span>`}</td></tr>`;
   }).join("") : `<tr><td colspan="4" class="empty-note">You don't have any submissions yet. Start one below.</td></tr>`;
   return `
     <section class="page-head"><div><div class="eyebrow">Participant portal</div><h1>Welcome to the count.</h1><p class="lede">You're signed in as ${escapeHtml(email)}.</p></div><span class="pill"><span class="dot"></span> Signed in</span></section>
@@ -1348,6 +1348,34 @@ async function setupParticipantPortal() {
     app.innerHTML = participantSignedIn(session, profile, countYear, areas, subareas, submissions, parties);
     document.querySelectorAll(".open-observations").forEach(button => button.addEventListener("click", () => openObservationEditor(button.dataset.submissionId, countYear)));
   document.querySelectorAll(".review-approved").forEach(button => button.addEventListener("click", () => openObservationEditor(button.dataset.submissionId, countYear)));
+    document.querySelectorAll(".participant-delete-submission").forEach(button => button.addEventListener("click", async () => {
+      const submissionId = button.dataset.submissionId;
+      const message = document.getElementById("submit-message-" + submissionId);
+      if (!window.confirm("Permanently delete this draft and all of its checklists, observations, effort, participants, and weather? This cannot be undone.")) return;
+      button.disabled = true;
+      if (message) message.textContent = "Deleting draft…";
+      try {
+        const childDeletes = [
+          ["checklists", "submission_id"],
+          ["effort", "submission_id"],
+          ["submission_party_counts", "submission_id"],
+          ["submission_participants", "submission_id"],
+          ["submission_weather", "submission_id"]
+        ];
+        for (const [table, column] of childDeletes) {
+          const result = await supabase.from(table).delete().eq(column, submissionId);
+          if (result.error) throw new Error(table + ": " + result.error.message);
+        }
+        const removed = await supabase.from("submissions").delete()
+          .eq("id", submissionId).eq("status", "draft").select("id").maybeSingle();
+        if (removed.error) throw new Error("submissions: " + removed.error.message);
+        if (!removed.data) throw new Error("This submission is no longer a draft or you do not have permission to delete it.");
+        await setupParticipantPortal();
+      } catch (error) {
+        button.disabled = false;
+        if (message) message.textContent = "Could not delete draft: " + (error?.message || String(error));
+      }
+    }));
     document.querySelectorAll(".submit-review").forEach(button => button.addEventListener("click", async () => {
       const submissionId = button.dataset.submissionId;
       const message = document.getElementById("submit-message-" + submissionId);
