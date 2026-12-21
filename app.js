@@ -253,12 +253,13 @@ async function setupPublicResults() {
   const speciesTotal = new Set(countDayObservations.map(item => item.species_id)).size;
   const reportingParties = new Set(submissions.filter(item => partyMap.has(item.party_id)).map(item => item.party_id)).size;
   const reportingAreas = [...areaStats.values()].filter(item => item.parties.size).length;
-  const topSpecies = [...speciesTotals.entries()]
-    .sort((a,b) => b[1]-a[1]).slice(0,8);
-  const maxSpeciesCount = Math.max(1, ...topSpecies.map(item => item[1]));
-  const speciesHtml = topSpecies.length ? topSpecies.map(([id,count]) => `
-    <div><div class="bar-top"><span>${escapeHtml(speciesMap.get(id) || "Unknown species")}</span><strong>${count.toLocaleString()}</strong></div>
-    <div class="bar-track"><div class="bar-fill" style="width:${count/maxSpeciesCount*100}%"></div></div></div>`).join("") : '<p class="empty-note">No count-day species have been approved yet.</p>';
+  const allSpecies = [...new Set(countDayObservations.map(item => item.species_id))]
+    .map(id => ({id, name:speciesMap.get(id) || "Unknown species", count:speciesTotals.get(id) || 0}));
+  const topSpecies = [...allSpecies].sort((a,b) => b.count-a.count || a.name.localeCompare(b.name)).slice(0,8);
+  const maxSpeciesCount = Math.max(1, ...topSpecies.map(item => item.count));
+  const speciesHtml = topSpecies.length ? topSpecies.map(item => `
+    <div><div class="bar-top"><span>${escapeHtml(item.name)}</span><strong>${item.count.toLocaleString()}</strong></div>
+    <div class="bar-track"><div class="bar-fill" style="width:${item.count/maxSpeciesCount*100}%"></div></div></div>`).join("") : '<p class="empty-note">No count-day species have been approved yet.</p>';
   const areaRows = [...areaStats.values()].map(item => `
     <tr><td><strong>${escapeHtml(item.name)}</strong></td><td>${item.species.size}</td><td>${item.birds.toLocaleString()}</td><td>${item.parties.size}</td><td>${item.fieldObservers.toLocaleString()}</td><td>${formatHours(item.footHours + item.vehicleHours + item.otherHours + item.feederHours)}</td><td>${formatHours(item.nocturnalHours)}</td><td>${item.distance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td><td>${item.nocturnalDistance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td><td>${item.minimumParties.toLocaleString()}–${item.maximumParties.toLocaleString()}</td></tr>`).join("");
   const countWeekRecords = checklists.filter(item => item.count_period === "count_week").length;
@@ -301,7 +302,19 @@ async function setupPublicResults() {
       ${nocturnalPresenceOnlyRecords ? `<p class="helper">${nocturnalPresenceOnlyRecords} presence-only nocturnal record(s) are included in species totals but not bird totals.</p>` : ""}
       <p class="empty-note">Nocturnal observations and effort are reported separately from count-day totals.</p>
     </article>
-    <article class="card span-12 results-leaderboard"><div class="section-title"><h2>Most-reported species</h2><span class="helper">Count-day totals</span></div><div class="bar-list">${speciesHtml}</div></article>
+    <article class="card span-12 results-leaderboard">
+      <div class="section-title"><h2>Most-reported species</h2><span class="helper">Count-day totals · Top 8</span></div>
+      <div class="bar-list">${speciesHtml}</div>
+      ${allSpecies.length > 8 ? '<div class="actions" style="margin-top:14px"><button class="button secondary" id="species-see-all" type="button">See all species</button></div>' : ""}
+      <div id="species-directory" hidden style="margin-top:18px">
+        <div class="section-title"><h3>All observed species</h3><span class="helper" id="species-directory-count">${allSpecies.length} species</span></div>
+        <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(180px,1fr);gap:10px;margin-bottom:14px">
+          <div class="field"><label for="species-search">Search species</label><input id="species-search" type="search" placeholder="Type a species name…"></div>
+          <div class="field"><label for="species-sort">Sort by</label><select id="species-sort"><option value="number">Number (most to fewest)</option><option value="species">Species (A–Z)</option><option value="number-asc">Number (fewest to most)</option></select></div>
+        </div>
+        <div class="bar-list" id="species-directory-list"></div>
+      </div>
+    </article>
     <article class="card span-12 results-notes">
       <div class="eyebrow">Count notes</div><h2 style="margin-top:7px">Every observation adds up.</h2>
       <p class="empty-note">Only compiler-approved count-day records contribute to daytime totals. Nocturnal checklists are reported separately, and count-week checklists are excluded from both.</p>
@@ -312,6 +325,37 @@ async function setupPublicResults() {
       <div class="section-title"><h2>Area summary</h2><span class="helper">Approved count-day records</span></div>
       <div class="table-wrap"><table><thead><tr><th>Area</th><th>Species</th><th>Birds</th><th>Reporting parties</th><th>Field observers</th><th>Day effort hours</th><th>Nocturnal hours</th><th>Day distance</th><th>Nocturnal distance</th><th>Min–max parties</th></tr></thead><tbody>${areaRows || '<tr><td colspan="10" class="empty-note">No areas are configured.</td></tr>'}</tbody></table></div>
     </article>`;
+  const seeAllButton = document.getElementById("species-see-all");
+  const directory = document.getElementById("species-directory");
+  const searchInput = document.getElementById("species-search");
+  const sortSelect = document.getElementById("species-sort");
+  const directoryList = document.getElementById("species-directory-list");
+  const directoryCount = document.getElementById("species-directory-count");
+  const renderSpeciesDirectory = () => {
+    if (!directoryList || !searchInput || !sortSelect) return;
+    const query = searchInput.value.trim().toLocaleLowerCase();
+    const sorted = [...allSpecies].filter(item => item.name.toLocaleLowerCase().includes(query));
+    if (sortSelect.value === "species") sorted.sort((a,b) => a.name.localeCompare(b.name));
+    else if (sortSelect.value === "number-asc") sorted.sort((a,b) => a.count-b.count || a.name.localeCompare(b.name));
+    else sorted.sort((a,b) => b.count-a.count || a.name.localeCompare(b.name));
+    const maxCount = Math.max(1, ...sorted.map(item => item.count));
+    directoryList.innerHTML = sorted.length ? sorted.map(item => `
+      <div><div class="bar-top"><span>${escapeHtml(item.name)}</span><strong>${item.count.toLocaleString()}</strong></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${item.count/maxCount*100}%"></div></div></div>`).join("")
+      : '<p class="empty-note">No species match your search.</p>';
+    if (directoryCount) directoryCount.textContent = sorted.length + " of " + allSpecies.length + " species";
+  };
+  seeAllButton?.addEventListener("click", () => {
+    if (!directory) return;
+    directory.hidden = !directory.hidden;
+    seeAllButton.textContent = directory.hidden ? "See all species" : "Hide species list";
+    if (!directory.hidden) {
+      renderSpeciesDirectory();
+      searchInput?.focus();
+    }
+  });
+  searchInput?.addEventListener("input", renderSpeciesDirectory);
+  sortSelect?.addEventListener("change", renderSpeciesDirectory);
 }
 function submitPage() {
   return `
