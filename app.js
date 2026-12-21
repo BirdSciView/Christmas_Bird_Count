@@ -1519,6 +1519,78 @@ function makeCompilerNavigation(items) {
   sidebar.querySelectorAll("a[data-target]").forEach(link=>link.addEventListener("click",event=>{event.preventDefault();const target=document.getElementById(link.dataset.target);if(!target)return;target.scrollIntoView({behavior:"smooth",block:"start"});sidebar.querySelectorAll("a").forEach(item=>item.classList.toggle("active",item===link));}));
 }
 
+
+function cbcDownloadCsv(filename, rows, fields) {
+  const cell = value => {
+    if (value === null || value === undefined) return "";
+    const valueText = String(value);
+    return /[",\r\n]/.test(valueText) ? '"' + valueText.replace(/"/g, '""') + '"' : valueText;
+  };
+  const csv = "\uFEFF" + [fields.join(","), ...rows.map(row => fields.map(field => cell(row[field])).join(","))].join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
+  const a = document.createElement("a"); a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+async function cbcExportData(kind) {
+  const status=document.getElementById("compiler-export-status");
+  const buttons=[...document.querySelectorAll("[data-export-kind]")];
+  buttons.forEach(b=>b.disabled=true);
+  const say=message=>{if(status)status.textContent=message;};
+  try {
+    say("Preparing export…");
+    const db=window.cbcSupabase;
+    const yr=await db.from("count_years").select("id,year").eq("is_active",true).maybeSingle();
+    if(yr.error)throw yr.error;
+    if(!yr.data)throw new Error("No active count year.");
+    const [ar,sr]=await Promise.all([db.from("areas").select("id,name").eq("count_year_id",yr.data.id),db.from("submissions").select("id,party_id,status").eq("status","approved")]);
+    if(ar.error)throw ar.error;if(sr.error)throw sr.error;
+    const areas=ar.data||[], areaMap=new Map(areas.map(x=>[x.id,x.name]));
+    const pids=[...new Set((sr.data||[]).map(x=>x.party_id).filter(Boolean))];
+    const pr=pids.length?await db.from("parties").select("id,party_name,area_id,subarea_id,count_year_id,leader_id").in("id",pids):{data:[],error:null};
+    if(pr.error)throw pr.error;
+    const parties=(pr.data||[]).filter(x=>x.count_year_id===yr.data.id&&areaMap.has(x.area_id));
+    const partyMap=new Map(parties.map(x=>[x.id,x]));
+    const submissions=(sr.data||[]).filter(x=>partyMap.has(x.party_id)), ids=submissions.map(x=>x.id);
+    if(!ids.length)throw new Error("No approved submissions for the active count year.");
+    const subids=[...new Set(parties.map(x=>x.subarea_id).filter(Boolean))];
+    const subr=subids.length?await db.from("subareas").select("id,name").in("id",subids):{data:[],error:null};
+    if(subr.error)throw subr.error;
+    const subMap=new Map((subr.data||[]).map(x=>[x.id,x.name]));
+    const base=id=>{const sub=submissions.find(x=>x.id===id)||{},p=partyMap.get(sub.party_id)||{};return {submission_id:id,party_name:p.party_name||"",area:areaMap.get(p.area_id)||"",subarea:subMap.get(p.subarea_id)||"",status:sub.status||""};};
+    const all=async(table,select)=>{let out=[];for(let i=0;i<ids.length;i+=100){const r=await db.from(table).select(select).in("submission_id",ids.slice(i,i+100));if(r.error)throw r.error;out.push(...(r.data||[]));}return out;};
+    const year=String(yr.data.year||"count");
+    if(kind==="effort"){
+      const [eff,cl]=await Promise.all([all("effort","*"),all("checklists","id,submission_id,count_period,observation_date,location_name,include_checklist_effort,travel_method,duration_hours,distance_km,observer_count")]);
+      const fields=["record_type","submission_id","party_name","area","subarea","start_time","stop_time","field_observers","feeder_watchers","foot_hours","foot_distance_km","vehicle_hours","vehicle_distance_km","other_hours","other_distance_km","feeder_hours","nocturnal_hours","nocturnal_distance_km","checklist_id","count_period","observation_date","location_name","include_checklist_effort","travel_method","duration_hours","distance_km","observer_count"];
+      const rows=eff.map(x=>({...base(x.submission_id),...x,record_type:"Submission effort"})).concat(cl.filter(x=>x.include_checklist_effort).map(x=>({...base(x.submission_id),...x,checklist_id:x.id,record_type:"Included checklist effort"})));
+      cbcDownloadCsv("CBC_"+year+"_effort.csv",rows,fields);
+    } else if(kind==="participants"){
+      const leaders=[...new Set(parties.map(x=>x.leader_id).filter(Boolean))];
+      const [leadersResult,extra]=await Promise.all([leaders.length?db.from("participants").select("id,display_name").in("id",leaders):{data:[],error:null},all("submission_participants","submission_id,name,email,receive_final_report,sort_order")]);
+      if(leadersResult.error)throw leadersResult.error;
+      const names=new Map((leadersResult.data||[]).map(x=>[x.id,x.display_name]));
+      const rows=[];
+      submissions.forEach(x=>{const p=partyMap.get(x.party_id)||{};rows.push({...base(x.id),participant_name:names.get(p.leader_id)||"Submitting participant",participant_type:"Submitting participant",email:"",receive_final_report:""});});
+      extra.forEach(x=>rows.push({...base(x.submission_id),participant_name:x.name,participant_type:"Additional participant",email:x.email||"",receive_final_report:x.receive_final_report?"Yes":"No"}));
+      cbcDownloadCsv("CBC_"+year+"_participants.csv",rows,["participant_name","participant_type","email","receive_final_report","party_name","area","subarea","submission_id","status"]);
+    } else if(kind==="weather"){
+      const weather=await all("submission_weather","*");
+      const fields=["submission_id","party_name","area","subarea","low_temperature_c","high_temperature_c","temperature_changes","wind_speed_kmh","beaufort_scale","wind_direction","wind_notes","sky_conditions","precipitation_type","precipitation_pattern","snow_depth_cm","ground_cover","water_conditions","water_notes","additional_notes"];
+      cbcDownloadCsv("CBC_"+year+"_weather.csv",weather.map(x=>({...base(x.submission_id),...x})),fields);
+    } else if(kind==="species"){
+      const cl=await all("checklists","id,submission_id,count_period,observation_date,location_name,source_checklist_id");
+      const clMap=new Map(cl.map(x=>[x.id,x])), clids=cl.map(x=>x.id), obs=[];
+      for(let i=0;i<clids.length;i+=100){const r=await db.from("observations").select("id,checklist_id,species_id,quantity,presence_only,feeder_observation,notes").in("checklist_id",clids.slice(i,i+100));if(r.error)throw r.error;obs.push(...(r.data||[]));}
+      const spids=[...new Set(obs.map(x=>x.species_id).filter(Boolean))], species=[];
+      for(let i=0;i<spids.length;i+=500){const r=await db.from("species").select("id,common_name,scientific_name,ebird_code,taxonomic_order").in("id",spids.slice(i,i+500));if(r.error)throw r.error;species.push(...(r.data||[]));}
+      const sm=new Map(species.map(x=>[x.id,x]));
+      const rows=obs.map(x=>{const c=clMap.get(x.checklist_id)||{},t=sm.get(x.species_id)||{};return {...base(c.submission_id),taxonomic_order:t.taxonomic_order,common_name:t.common_name||"",scientific_name:t.scientific_name||"",ebird_code:t.ebird_code||"",quantity:x.quantity,presence_only:x.presence_only,feeder_observation:x.feeder_observation,count_period:c.count_period,observation_date:c.observation_date,location_name:c.location_name,source_checklist_id:c.source_checklist_id,checklist_id:x.checklist_id,notes:x.notes||""};}).sort((a,b)=>(Number(a.taxonomic_order)||Infinity)-(Number(b.taxonomic_order)||Infinity)||a.common_name.localeCompare(b.common_name));
+      cbcDownloadCsv("CBC_"+year+"_species_observations_taxonomic_order.csv",rows,["taxonomic_order","common_name","scientific_name","ebird_code","quantity","presence_only","feeder_observation","count_period","observation_date","area","subarea","party_name","location_name","source_checklist_id","submission_id","checklist_id","notes"]);
+    }
+    say("Export downloaded.");
+  } catch(error) { say("Export failed: "+(error?.message||String(error))); }
+  finally {buttons.forEach(b=>b.disabled=false);}
+}
+
 async function setupCompilerPortal() {
   const supabase = window.cbcSupabase;
   if (!supabase) {
@@ -1719,6 +1791,7 @@ async function setupCompilerPortal() {
         <p class="helper">These totals add the minimum and maximum figures from each pending or approved participant submission in the subarea. Drafts are excluded. The public results page uses approved submissions only.</p>
         <div class="table-wrap"><table><thead><tr><th>Subarea</th><th>Minimum parties</th><th>Maximum parties</th><th>Status</th></tr></thead><tbody>${coverageRows}</tbody></table></div>
       </article>
+      <article class="card span-12"><div class="section-title"><h2>Export count data</h2></div><p class="helper">Download approved records for the active count year. Species observations are sorted by eBird taxonomic order.</p><div class="actions"><button class="button secondary" data-export-kind="species" type="button">Species observations</button><button class="button secondary" data-export-kind="effort" type="button">Effort</button><button class="button secondary" data-export-kind="participants" type="button">Participants</button><button class="button secondary" data-export-kind="weather" type="button">Weather</button></div><p class="helper" id="compiler-export-status" role="status" aria-live="polite"></p></article>
       <article class="card span-12"><div class="section-title"><h2>Compiler account</h2></div><p class="empty-note">Select Review beside a submission to inspect and edit its observations.</p><button class="button secondary" id="compiler-signout" type="button">Sign out</button><p class="helper" id="compiler-message" role="status" aria-live="polite"></p></article>
     </section>`;
   makeCompilerNavigation([{label:"Overview",selector:".stat-row"},{label:"Submission queue",selector:".compiler-open"},{label:"Participants",selector:"h2:has(+ .helper)"},{label:"Subarea coverage",selector:"h2"}]);
