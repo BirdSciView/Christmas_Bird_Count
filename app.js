@@ -459,6 +459,7 @@ async function openObservationEditor(submissionId, countYear) {
     return match ? Number(match[1]) + Number(match[2]) / 60 : NaN;
   };
    app.innerHTML = `
+    <div class="section-title"><button class="button secondary" id="back-dashboard" type="button">← Back to submissions</button><span class="helper">Your progress is saved as you go.</span></div>
     <section class="page-head"><div><div class="eyebrow">Participant portal · draft</div><h1>Enter observations.</h1><p class="lede">Keep count-day and count-week records separate. Presence-only records are saved without a numeric count.</p></div><span class="pill">Draft submission</span></section>
     <section class="grid">
       <article class="card span-12">
@@ -525,7 +526,7 @@ async function openObservationEditor(submissionId, countYear) {
           <div class="actions"><button class="button" type="submit">Save additional effort</button><span class="helper" id="participant-effort-message" role="status" aria-live="polite"></span></div>
         </form>
       </details>
-      <details class="card span-12 collapse-card"><summary>Your checklists</summary><div class="section-title"><button class="button secondary" id="back-dashboard" type="button">Back to submissions</button></div>
+      <details class="card span-12 collapse-card"><summary>Your checklists</summary>
         <div class="table-wrap"><table><thead><tr><th>Location/Name</th><th>Date</th><th>Period</th><th>Observations</th><th></th></tr></thead><tbody id="checklist-rows">${checklists.length ? checklists.map(item => `<tr><td><strong>${escapeHtml(item.location_name || "—")}</strong></td><td>${escapeHtml(item.observation_date)}</td><td>${escapeHtml(item.count_period.replace("_"," "))}</td><td>Checklist</td><td><div class="actions"><button class="button small secondary view-checklist" data-checklist-id="${item.id}" type="button">Open</button><button class="button small secondary participant-delete-checklist" data-checklist-id="${item.id}" data-checklist-label="${escapeHtml(item.observation_date + " " + item.count_period.replace("_"," "))}" type="button">Delete</button></div></td></tr>`).join("") : '<tr><td colspan="5" class="empty-note">No checklists yet. Create one below.</td></tr>'}</tbody></table></div>
       </details>
       <details class="card span-12 collapse-card"><summary>Create a checklist</summary><div class="eyebrow">New checklist</div><h2 style="margin-top:7px">Start a list of birds</h2>
@@ -563,8 +564,28 @@ async function openObservationEditor(submissionId, countYear) {
           <p class="helper" id="participant-ebird-message" role="status" aria-live="polite"></p>
         </form>
       </details>
+      <article class="card span-12">
+        <div class="eyebrow">Ready to finish?</div><h2 style="margin-top:7px">Submit your completed count</h2>
+        <p class="helper">When you submit, your draft will be sent to the count compiler for review and you will no longer be able to edit it unless it is returned for clarification.</p>
+        <div class="actions"><button class="button" id="participant-final-submit" type="button">Submit final submission for review</button><span class="helper" id="participant-final-submit-message" role="status" aria-live="polite"></span></div>
+      </article>
     </section>`;
   document.getElementById("back-dashboard")?.addEventListener("click", setupParticipantPortal);
+  document.getElementById("participant-final-submit")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    const message = document.getElementById("participant-final-submit-message");
+    if (!window.confirm("Submit this draft to the count compiler? You will not be able to edit it unless the compiler returns it for clarification.")) return;
+    button.disabled = true;
+    message.textContent = "Checking your checklists…";
+    const { data: savedChecklists, error: checklistError } = await supabase.from("checklists").select("id").eq("submission_id", submissionId);
+    if (checklistError) { message.textContent = checklistError.message; button.disabled = false; return; }
+    if (!savedChecklists || savedChecklists.length === 0) { message.textContent = "Please create at least one checklist before submitting."; button.disabled = false; return; }
+    message.textContent = "Submitting for compiler review…";
+    const { data: updated, error: updateError } = await supabase.from("submissions").update({status:"pending"}).eq("id", submissionId).eq("status","draft").select("id,status").maybeSingle();
+    if (updateError) { message.textContent = updateError.message; button.disabled = false; return; }
+    if (!updated) { message.textContent = "This draft is no longer editable. Refreshing your submissions…"; await setupParticipantPortal(); return; }
+    await setupParticipantPortal();
+  });
   document.getElementById("participant-party-effort-form")?.addEventListener("submit", async event => {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
