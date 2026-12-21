@@ -309,11 +309,8 @@ async function setupPublicResults() {
         <div class="field"><label for="species-sort">Sort by</label><select id="species-sort"><option value="number">Number (most to fewest)</option><option value="species">Species (A–Z)</option><option value="number-asc">Number (fewest to most)</option></select></div>
       </div>
       ${allSpecies.length > 8 ? '<div class="actions" style="margin:0 0 14px"><button class="button secondary" id="species-see-all" type="button">See all species</button></div>' : ""}
-      <div class="bar-list">${speciesHtml}</div>
-      <div id="species-directory" hidden style="margin-top:18px">
-        <div class="section-title"><h3>All observed species</h3><span class="helper" id="species-directory-count">${allSpecies.length} species</span></div>
-        <div class="bar-list" id="species-directory-list"></div>
-      </div>
+      <div class="bar-list" id="species-main-list">${speciesHtml}</div>
+      <p class="helper" id="species-directory-count" style="margin-top:10px">Showing top 8 of ${allSpecies.length} species</p>
     </article>
     <article class="card span-12 results-notes">
       <div class="eyebrow">Count notes</div><h2 style="margin-top:7px">Every observation adds up.</h2>
@@ -326,42 +323,38 @@ async function setupPublicResults() {
       <div class="table-wrap"><table><thead><tr><th>Area</th><th>Species</th><th>Birds</th><th>Reporting parties</th><th>Field observers</th><th>Day effort hours</th><th>Nocturnal hours</th><th>Day distance</th><th>Nocturnal distance</th><th>Min–max parties</th></tr></thead><tbody>${areaRows || '<tr><td colspan="10" class="empty-note">No areas are configured.</td></tr>'}</tbody></table></div>
     </article>`;
   const seeAllButton = document.getElementById("species-see-all");
-  const directory = document.getElementById("species-directory");
   const searchInput = document.getElementById("species-search");
   const sortSelect = document.getElementById("species-sort");
-  const directoryList = document.getElementById("species-directory-list");
+  const speciesList = document.getElementById("species-main-list");
   const directoryCount = document.getElementById("species-directory-count");
+  let showAllSpecies = false;
   const renderSpeciesDirectory = () => {
-    if (!directoryList || !searchInput || !sortSelect) return;
+    if (!speciesList || !searchInput || !sortSelect) return;
     const query = searchInput.value.trim().toLocaleLowerCase();
     const sorted = [...allSpecies].filter(item => item.name.toLocaleLowerCase().includes(query));
     if (sortSelect.value === "species") sorted.sort((a,b) => a.name.localeCompare(b.name));
     else if (sortSelect.value === "number-asc") sorted.sort((a,b) => a.count-b.count || a.name.localeCompare(b.name));
     else sorted.sort((a,b) => b.count-a.count || a.name.localeCompare(b.name));
-    const maxCount = Math.max(1, ...sorted.map(item => item.count));
-    directoryList.innerHTML = sorted.length ? sorted.map(item => `
+    const visible = showAllSpecies || query ? sorted : sorted.slice(0,8);
+    const maxCount = Math.max(1, ...visible.map(item => item.count));
+    speciesList.innerHTML = visible.length ? visible.map(item => `
       <div><div class="bar-top"><span>${escapeHtml(item.name)}</span><strong>${item.count.toLocaleString()}</strong></div>
       <div class="bar-track"><div class="bar-fill" style="width:${item.count/maxCount*100}%"></div></div></div>`).join("")
       : '<p class="empty-note">No species match your search.</p>';
-    if (directoryCount) directoryCount.textContent = sorted.length + " of " + allSpecies.length + " species";
+    if (directoryCount) {
+      directoryCount.textContent = query
+        ? "Showing " + visible.length + " matching species"
+        : showAllSpecies ? "Showing all " + visible.length + " species" : "Showing top " + visible.length + " of " + allSpecies.length + " species";
+    }
+    if (seeAllButton) seeAllButton.textContent = showAllSpecies ? "Show top 8" : "See all species";
   };
   seeAllButton?.addEventListener("click", () => {
-    if (!directory) return;
-    directory.hidden = !directory.hidden;
-    seeAllButton.textContent = directory.hidden ? "See all species" : "Hide species list";
-    if (!directory.hidden) {
-      renderSpeciesDirectory();
-      searchInput?.focus();
-    }
-  });
-  searchInput?.addEventListener("input", () => {
-    if (directory) directory.hidden = false;
-    if (seeAllButton) seeAllButton.textContent = "Hide species list";
+    showAllSpecies = !showAllSpecies;
     renderSpeciesDirectory();
   });
+  searchInput?.addEventListener("input", renderSpeciesDirectory);
   sortSelect?.addEventListener("change", () => {
-    if (directory) directory.hidden = false;
-    if (seeAllButton) seeAllButton.textContent = "Hide species list";
+    showAllSpecies = true;
     renderSpeciesDirectory();
   });
 }
