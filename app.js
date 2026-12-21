@@ -368,7 +368,7 @@ function participantSignedIn(session, profile, countYear, areas, subareas, submi
     <section class="grid">
       <article class="card span-8">
         <div class="section-title"><h2>Your submissions</h2><span class="helper">${submissions.length} saved</span></div>
-        <div class="table-wrap"><table><thead><tr><th>Party / area</th><th>Type</th><th>Status</th><th>Created</th><th></th></tr></thead><tbody>${submissionRows}</tbody></table></div>
+        <div class="table-wrap participant-submissions-wrap"><table class="participant-submissions-table"><thead><tr><th>Party / area</th><th>Type</th><th>Status</th><th>Created</th><th></th></tr></thead><tbody>${submissionRows}</tbody></table></div>
         <div class="callout">Drafts are private to your account and can be completed later. They are not included in public results.</div>
       </article>
       <article class="card span-4">
