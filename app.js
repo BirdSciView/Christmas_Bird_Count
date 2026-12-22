@@ -1539,7 +1539,7 @@ function makeCompilerWindowsCollapsible() {
 
 function makeCompilerNavigation(items) {
   const pageHead=app.querySelector(".page-head"),content=app.querySelector(".grid");if(!pageHead||!content)return;
-  items.forEach((item,index)=>{const target=app.querySelector(item.selector);if(target)target.id="compiler-nav-"+index;item.id="compiler-nav-"+index;});
+  items.forEach((item,index)=>{const target=app.querySelector(item.selector);if(target){const navTarget=target.closest(".card")||target;navTarget.id="compiler-nav-"+index;}item.id="compiler-nav-"+index;});
   const layout=document.createElement("div");layout.className="compiler-layout";
   const sidebar=document.createElement("aside");sidebar.className="compiler-sidebar";sidebar.setAttribute("aria-label","Compiler navigation");
   sidebar.innerHTML=`<div class="compiler-sidebar-title">Workspace</div><nav>${items.filter(item=>app.querySelector("#"+item.id)).map(item=>`<a href="#${item.id}" data-target="${item.id}">${escapeHtml(item.label)}</a>`).join("")}</nav>`;
