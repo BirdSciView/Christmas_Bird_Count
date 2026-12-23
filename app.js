@@ -2018,15 +2018,17 @@ async function openCompilerSubmission(submissionId) {
           ${checklist.source_url ? `<a href="${escapeHtml(checklist.source_url)}" target="_blank" rel="noopener noreferrer">Source checklist</a>` : ""}
         </div>
         <form class="auth-form compiler-checklist-effort-form" data-checklist-id="${checklist.id}">
-          <div class="eyebrow">${checklist.source_checklist_id ? "eBird checklist " + escapeHtml(checklist.source_checklist_id) : "Checklist effort"}</div>
+          <div class="eyebrow">${checklist.source_checklist_id ? "eBird checklist " + escapeHtml(checklist.source_checklist_id) : "Checklist details and effort"}</div>
           <div class="form-grid">
+            <div class="field"><label>Checklist title / location</label><input name="location_name" type="text" maxlength="160" value="${escapeHtml(checklist.location_name || "")}" required></div>
+            <div class="field"><label>Checklist type</label><select name="count_period" required><option value="count_day" ${checklist.count_period === "count_day" ? "selected" : ""}>Count Day</option><option value="count_week" ${checklist.count_period === "count_week" ? "selected" : ""}>Count Week</option><option value="nocturnal" ${checklist.count_period === "nocturnal" ? "selected" : ""}>Nocturnal / Owling</option></select></div>
             <div class="field"><label>Duration (HH:MM)</label><input name="duration" type="text" inputmode="numeric" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${escapeHtml(durationToInput(checklist.duration_hours))}" required></div>
             <div class="field"><label>Distance (km)</label><input name="distance_km" type="number" min="0" step="0.1" value="${checklist.distance_km ?? ""}" required></div>
             <div class="field"><label>Number of observers</label><input name="observer_count" type="number" min="0" step="1" value="${checklist.observer_count ?? ""}"></div>
             <div class="field"><label>Travel method</label><select name="travel_method" required><option value="">Choose a method</option><option value="foot" ${checklist.travel_method === "foot" ? "selected" : ""}>On foot</option><option value="vehicle" ${checklist.travel_method === "vehicle" ? "selected" : ""}>By vehicle</option><option value="other" ${checklist.travel_method === "other" ? "selected" : ""}>Other</option></select></div>
             <div class="field"><label>Protocol (optional)</label><input name="protocol_id" type="text" value="${escapeHtml(checklist.protocol_id || "")}"></div>
           </div>
-          <div class="actions"><button class="button secondary small" type="submit">Save checklist effort</button><span class="helper compiler-checklist-effort-message" role="status" aria-live="polite"></span></div>
+          <div class="actions"><button class="button secondary small" type="submit">Save checklist details and effort</button><span class="helper compiler-checklist-effort-message" role="status" aria-live="polite"></span></div>
         </form>
         <label class="check-row" style="margin:0 0 14px"><input class="compiler-include-checklist-effort" type="checkbox" data-checklist-id="${checklist.id}" ${checklist.include_checklist_effort ? "checked" : ""}> Include this checklist&#39;s effort in count totals</label><button class="button secondary small compiler-delete-checklist" type="button" data-checklist-id="${checklist.id}" data-checklist-label="${escapeHtml(checklist.source_checklist_id || checklist.source_url || (checklist.observation_date + " checklist"))}">${checklist.source_checklist_id ? "Delete imported eBird checklist" : "Delete checklist"}</button>
         <div class="table-wrap"><table><thead><tr><th>Species</th><th>Count</th><th>Presence only</th><th>Feeder</th><th>Notes</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
@@ -2690,7 +2692,10 @@ async function openCompilerSubmission(submissionId) {
     const observerRaw = String(values.get("observer_count") || "").trim();
     const observerCount = observerRaw === "" ? null : Number(observerRaw);
     const travelMethod = String(values.get("travel_method") || "");
-    if (!Number.isFinite(durationHours) || durationHours < 0 ||
+    const locationName = String(values.get("location_name") || "").trim();
+    const countPeriod = String(values.get("count_period") || "");
+    if (!locationName || !["count_day", "count_week", "nocturnal"].includes(countPeriod) ||
+        !Number.isFinite(durationHours) || durationHours < 0 ||
         !Number.isFinite(distanceKm) || distanceKm < 0 ||
         (observerCount !== null && (!Number.isInteger(observerCount) || observerCount < 0)) ||
         !["foot", "vehicle", "other"].includes(travelMethod)) {
@@ -2701,6 +2706,8 @@ async function openCompilerSubmission(submissionId) {
     button.disabled = true;
     message.textContent = "Saving checklist effort…";
     const { error } = await supabase.from("checklists").update({
+      location_name: locationName,
+      count_period: countPeriod,
       duration_hours: durationHours,
       distance_km: distanceKm,
       observer_count: observerCount,
@@ -2708,7 +2715,7 @@ async function openCompilerSubmission(submissionId) {
       protocol_id: String(values.get("protocol_id") || "").trim() || null
     }).eq("id", form.dataset.checklistId);
     button.disabled = false;
-    message.textContent = error ? "Could not save checklist effort: " + error.message : "Checklist effort saved.";
+    message.textContent = error ? "Could not save checklist details and effort: " + error.message : "Checklist details and effort saved.";
   }));
   document.querySelectorAll(".compiler-include-checklist-effort").forEach(input => input.addEventListener("change", async () => {
     input.disabled = true;
