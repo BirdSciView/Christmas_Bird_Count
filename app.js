@@ -1925,6 +1925,18 @@ async function openCompilerSubmission(submissionId) {
     return;
   }
   const party = partyResult.data;
+  const [compilerAreasResult, compilerSubareasResult] = await Promise.all([
+    supabase.from("areas").select("id,name,count_year_id,sort_order").order("sort_order"),
+    supabase.from("subareas").select("id,name,area_id,sort_order").order("sort_order")
+  ]);
+  const locationFailure = compilerAreasResult.error || compilerSubareasResult.error;
+  if (locationFailure) {
+    app.innerHTML = `<section class="card"><h2>Couldn't load count areas</h2><p class="empty-note">${escapeHtml(locationFailure.message)}</p><button class="button secondary" id="compiler-back" type="button">Back to queue</button></section>`;
+    document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+    return;
+  }
+  const compilerAreas = compilerAreasResult.data || [];
+  const compilerSubareas = compilerSubareasResult.data || [];
   const effortResult = await supabase.from("effort").select("*").eq("submission_id", submissionId).maybeSingle();
   if (effortResult.error) {
     app.innerHTML = `<section class="card"><h2>Couldn't load effort details</h2><p class="empty-note">${escapeHtml(effortResult.error.message)}</p><button class="button secondary" id="compiler-back" type="button">Back to queue</button></section>`;
@@ -2034,6 +2046,16 @@ async function openCompilerSubmission(submissionId) {
   app.innerHTML = `
     <section class="page-head"><div><div class="eyebrow">Compiler review · ${escapeHtml(submission.status)}</div><h1>Submission details.</h1><p class="lede">Review the source records and make corrections where needed. Changes are saved to the database.</p></div><div class="actions compiler-review-nav"><button class="button secondary" id="compiler-dashboard" type="button">Dashboard</button><button class="button secondary" id="compiler-previous" type="button" ${previousSubmissionId ? "" : "disabled"}>Previous</button><button class="button secondary" id="compiler-next" type="button" ${nextSubmissionId ? "" : "disabled"}>Next</button></div></section>
     <section class="grid">
+      <article class="card span-12">
+        <div class="eyebrow">Submission information</div><h2 style="margin-top:7px">Title and count location</h2>
+        <p class="helper">The compiler can correct the submission title, area, and subarea. Changing the area will update the available subareas.</p>
+        <form id="compiler-submission-location-form" class="auth-form">
+          <div class="field"><label for="compiler-submission-title">Submission title</label><input id="compiler-submission-title" name="party_name" type="text" value="${escapeHtml(party.party_name || "")}" placeholder="e.g. Riverside morning team"></div>
+          <div class="field"><label for="compiler-submission-area">Area</label><select id="compiler-submission-area" name="area_id" required><option value="">Choose an area</option>${compilerAreas.map(area => `<option value="${area.id}" ${area.id === party.area_id ? "selected" : ""}>${escapeHtml(area.name)}</option>`).join("")}</select></div>
+          <div class="field"><label for="compiler-submission-subarea">Subarea</label><select id="compiler-submission-subarea" name="subarea_id" required><option value="">Choose a subarea</option>${compilerSubareas.filter(item => item.area_id === party.area_id).map(item => `<option value="${item.id}" ${item.id === party.subarea_id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}</select></div>
+          <div class="actions"><button class="button" type="submit">Save submission information</button><span class="helper" id="compiler-submission-location-message" role="status" aria-live="polite"></span></div>
+        </form>
+      </article>
       ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
       <article class="card span-12">
         <div class="eyebrow">Subarea party counts</div><h2 style="margin-top:7px">Minimum and maximum parties</h2>
@@ -2603,6 +2625,37 @@ async function openCompilerSubmission(submissionId) {
     await openCompilerSubmission(submissionId);
   }));
 
+  const compilerAreaSelect = document.getElementById("compiler-submission-area");
+  const compilerSubareaSelect = document.getElementById("compiler-submission-subarea");
+  compilerAreaSelect?.addEventListener("change", () => {
+    const matching = compilerSubareas.filter(item => item.area_id === compilerAreaSelect.value);
+    compilerSubareaSelect.innerHTML = '<option value="">Choose a subarea</option>' + matching.map(item =>
+      `<option value="${item.id}">${escapeHtml(item.name)}</option>`
+    ).join("");
+  });
+  document.getElementById("compiler-submission-location-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const areaId = String(values.get("area_id") || "");
+    const subareaId = String(values.get("subarea_id") || "");
+    const validSubarea = compilerSubareas.some(item => item.id === subareaId && item.area_id === areaId);
+    const message = document.getElementById("compiler-submission-location-message");
+    if (!validSubarea) {
+      message.textContent = "Choose a subarea belonging to the selected area.";
+      return;
+    }
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    message.textContent = "Saving submission information…";
+    const { error } = await supabase.from("parties").update({
+      party_name: String(values.get("party_name") || "").trim() || null,
+      area_id: areaId,
+      subarea_id: subareaId
+    }).eq("id", party.id);
+    button.disabled = false;
+    message.textContent = error ? "Could not save submission information: " + error.message : "Submission information saved.";
+  });
   document.querySelectorAll(".compiler-checklist-effort-form").forEach(form => form.addEventListener("submit", async event => {
     event.preventDefault();
     const values = new FormData(form);
