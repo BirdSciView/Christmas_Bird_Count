@@ -1790,7 +1790,7 @@ async function setupCompilerPortal() {
     const location = [area, subarea].filter(Boolean).join(" · ") || "Area not found";
     const label = party?.party_name || location;
     const date = item.submitted_at || item.created_at;
-    return `<tr><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml((item.submission_type || "unknown").replaceAll("_", " "))}</td><td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td><td>${date ? new Date(date).toLocaleDateString() : "—"}</td><td><div class="actions"><button class="button small secondary compiler-open" data-submission-id="${item.id}" type="button">Review</button>${item.status === "draft" || item.status === "approved" ? `<button class="button small secondary compiler-send-pending" data-submission-id="${item.id}" data-current-status="${item.status}" data-submission-label="${escapeHtml(label)}" type="button">Send to pending</button>` : ""}<button class="button small secondary compiler-delete" data-submission-id="${item.id}" data-submission-label="${escapeHtml(label)}" type="button">Delete</button></div><p class="helper compiler-delete-status" id="delete-status-${item.id}" role="status" aria-live="polite"></p></td></tr>`;
+    return `<tr data-queue-party="${escapeHtml((party?.party_name || "").toLowerCase())}" data-queue-area="${escapeHtml(location.toLowerCase())}" data-queue-status="${escapeHtml((item.status || "unknown").toLowerCase())}"><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml((item.submission_type || "unknown").replaceAll("_", " "))}</td><td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td><td>${date ? new Date(date).toLocaleDateString() : "—"}</td><td><div class="actions"><button class="button small secondary compiler-open" data-submission-id="${item.id}" type="button">Review</button>${item.status === "draft" || item.status === "approved" ? `<button class="button small secondary compiler-send-pending" data-submission-id="${item.id}" data-current-status="${item.status}" data-submission-label="${escapeHtml(label)}" type="button">Send to pending</button>` : ""}<button class="button small secondary compiler-delete" data-submission-id="${item.id}" data-submission-label="${escapeHtml(label)}" type="button">Delete</button></div><p class="helper compiler-delete-status" id="delete-status-${item.id}" role="status" aria-live="polite"></p></td></tr>`;
   }).join("") : '<tr><td colspan="5" class="empty-note">No submissions have been created yet.</td></tr>';
 
   app.innerHTML = `
@@ -1804,7 +1804,8 @@ async function setupCompilerPortal() {
       </div></article>
       <article class="card span-12"><div class="section-title"><h2>Submission queue</h2><button class="button secondary" id="compiler-refresh" type="button">Refresh queue</button></div>
         <p class="helper">Use “Send to pending” to move a saved draft into the review queue, or to reopen an approved submission for review. Reopened submissions are removed from public totals until approved again.</p>
-        <div class="table-wrap"><table><thead><tr><th>Party / area</th><th>Source</th><th>Status</th><th>Created</th><th>Review</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="actions"><label for="compiler-queue-sort">Sort submissions by</label><select id="compiler-queue-sort" class="input"><option value="party">Party</option><option value="area">Area</option><option value="status">Status</option></select></div>
+        <div class="table-wrap"><table><thead><tr><th>Party / area</th><th>Source</th><th>Status</th><th>Created</th><th>Review</th></tr></thead><tbody id="compiler-submission-queue">${rows}</tbody></table></div>
       </article>
       <article class="card span-12">
         <div class="section-title"><div><h2>Participants by count area</h2><span class="helper">${activeYear ? escapeHtml(activeYear.count_name || String(activeYear.year)) : "No active count year"}</span></div></div>
@@ -1823,6 +1824,14 @@ async function setupCompilerPortal() {
     </section>`;
   makeCompilerNavigation([{label:"Overview",selector:".stat-row"},{label:"Submission queue",selector:".compiler-open"},{label:"Participants",selector:"h2:has(+ .helper)"},{label:"Subarea coverage",selector:"h2"}]);
   makeCompilerWindowsCollapsible();
+  const queueSort = document.getElementById("compiler-queue-sort");
+  queueSort?.addEventListener("change", () => {
+    const tbody = document.getElementById("compiler-submission-queue");
+    const rows = [...(tbody?.querySelectorAll("tr[data-queue-party]") || [])];
+    const key = queueSort.value === "area" ? "queueArea" : queueSort.value === "status" ? "queueStatus" : "queueParty";
+    rows.sort((a,b) => (a.dataset[key] || "").localeCompare(b.dataset[key] || ""));
+    rows.forEach(row => tbody.appendChild(row));
+  });
   const participantSort = document.getElementById("compiler-participant-sort");
   participantSort?.addEventListener("change", () => {
     const tbody = document.getElementById("compiler-participant-roster");
