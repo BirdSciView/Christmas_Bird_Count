@@ -583,7 +583,7 @@ async function openObservationEditor(submissionId, countYear) {
       </details>
       <details class="card span-12 collapse-card"><summary>Create a checklist</summary><div class="eyebrow">New checklist</div><h2 style="margin-top:7px">Start a list of birds</h2>
         <form id="new-checklist-form" class="auth-form">
-          <div class="field"><label for="checklist-period">Count period</label><select id="checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
+          <div class="field"><label for="checklist-period">Count period (Count Day, Count Week, Nocturnal/Owling)</label><select id="checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
           <div class="field"><label for="checklist-date">Observation date</label><input id="checklist-date" name="observation_date" type="date" value="${escapeHtml(countYear?.count_date || "")}" required></div>
           <div class="field"><label for="checklist-location">Location/Name</label><input id="checklist-location" name="location_name" type="text" maxlength="160" placeholder="e.g. Pinehurst Lake or Home feeder" required></div>
           <div class="field"><label>Duration (HH:MM)</label><input name="duration" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" required></div>
@@ -599,7 +599,7 @@ async function openObservationEditor(submissionId, countYear) {
         <p class="helper">Paste a public or link-only eBird Trip Report URL. Every checklist will be imported separately with its own observation date and eBird location. Choose the count period and travel method that apply to this report.</p>
         <form id="participant-ebird-trip-form" class="auth-form">
           <div class="field"><label for="participant-ebird-trip-url">Trip Report URL</label><input id="participant-ebird-trip-url" name="trip_report_url" type="url" placeholder="https://ebird.org/tripreport/442051" required></div>
-          <div class="field"><label for="participant-ebird-trip-period">Count period</label><select id="participant-ebird-trip-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
+          <div class="field"><label for="participant-ebird-trip-period">Count period (Count Day, Count Week, Nocturnal/Owling)</label><select id="participant-ebird-trip-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
           <div class="field"><label for="participant-ebird-trip-transport">Travel method for these checklists</label><select id="participant-ebird-trip-transport" name="travel_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
           <button class="button" type="submit">Import all report checklists</button>
           <p class="helper" id="participant-ebird-trip-message" role="status" aria-live="polite"></p>
@@ -610,7 +610,7 @@ async function openObservationEditor(submissionId, countYear) {
         <p class="helper">Enter the checklist ID from its eBird URL. The imported checklist will be added to this draft for review. Unmatched species will be reported.</p>
         <form id="participant-ebird-import-form" class="auth-form">
           <div class="field"><label for="participant-ebird-id">eBird checklist ID</label><input id="participant-ebird-id" name="checklist_id" type="text" placeholder="S123456789" pattern="S[0-9]{5,15}" required></div>
-          <div class="field"><label for="participant-ebird-period">Count period</label><select id="participant-ebird-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
+          <div class="field"><label for="participant-ebird-period">Count period (Count Day, Count Week, Nocturnal/Owling)</label><select id="participant-ebird-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
           <div class="field"><label for="participant-ebird-transport">How was this checklist recorded?</label><select id="participant-ebird-transport" name="ebird_transport_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
           <button class="button" type="submit">Retrieve and import checklist</button>
           <p class="helper" id="participant-ebird-message" role="status" aria-live="polite"></p>
@@ -2091,7 +2091,7 @@ async function openCompilerSubmission(submissionId) {
         <p class="helper">Enter the checklist ID from its eBird URL. Imported records are added to this submission for compiler review. Unmatched species are reported and must be added manually.</p>
         <form id="compiler-ebird-import-form" class="auth-form">
           <div class="field"><label for="compiler-ebird-id">eBird checklist ID</label><input id="compiler-ebird-id" name="checklist_id" type="text" placeholder="S123456789" pattern="S[0-9]{5,15}" required></div>
-          <div class="field"><label for="compiler-ebird-period">Count period</label><select id="compiler-ebird-period" name="count_period"><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
+          <div class="field"><label for="compiler-ebird-period">Count period (Count Day, Count Week, Nocturnal/Owling)</label><select id="compiler-ebird-period" name="count_period"><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
           <div class="field"><label for="compiler-ebird-transport">How was this checklist recorded?</label><select id="compiler-ebird-transport" name="ebird_transport_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
           <button class="button" type="submit" ${submission.status === "approved" ? "disabled" : ""}>Retrieve and import checklist</button>
           <p class="helper" id="compiler-ebird-message" role="status" aria-live="polite">${submission.status === "approved" ? "This submission is approved. Create or select an unapproved submission before importing." : ""}</p>
@@ -2102,7 +2102,7 @@ async function openCompilerSubmission(submissionId) {
         <p class="helper">Paste a public or link-only eBird Trip Report URL. Every checklist will be imported separately with its own observation date and eBird location. Choose the count period and travel method that apply to this report.</p>
         <form id="compiler-ebird-trip-form" class="auth-form">
           <div class="field"><label for="compiler-ebird-trip-url">Trip Report URL</label><input id="compiler-ebird-trip-url" name="trip_report_url" type="url" placeholder="https://ebird.org/tripreport/442051" required></div>
-          <div class="field"><label for="compiler-ebird-trip-period">Count period</label><select id="compiler-ebird-trip-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
+          <div class="field"><label for="compiler-ebird-trip-period">Count period (Count Day, Count Week, Nocturnal/Owling)</label><select id="compiler-ebird-trip-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
           <div class="field"><label for="compiler-ebird-trip-transport">Travel method for these checklists</label><select id="compiler-ebird-trip-transport" name="travel_method" required><option value="">Choose a travel method</option><option value="foot">On foot</option><option value="vehicle">By vehicle</option><option value="other">Other</option></select></div>
           <button class="button" type="submit" ${submission.status === "approved" ? "disabled" : ""}>Import all report checklists</button>
           <p class="helper" id="compiler-ebird-trip-message" role="status" aria-live="polite"></p>
@@ -2113,7 +2113,7 @@ async function openCompilerSubmission(submissionId) {
         <p class="helper">Add a separate count-day or count-week list to this submission.</p>
         ${submission.status === "approved" ? '<p class="helper"><strong>Note:</strong> This submission is already approved. A new checklist and its observations will be included in public totals as soon as they are saved.</p>' : ""}
         <form id="compiler-new-checklist-form" class="auth-form">
-          <div class="field"><label for="compiler-checklist-period">Count period</label><select id="compiler-checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
+          <div class="field"><label for="compiler-checklist-period">Count period (Count Day, Count Week, Nocturnal/Owling)</label><select id="compiler-checklist-period" name="count_period" required><option value="count_day">Count day</option><option value="count_week">Count week</option><option value="nocturnal">Nocturnal</option></select></div>
           <div class="field"><label for="compiler-checklist-date">Observation date</label><input id="compiler-checklist-date" name="observation_date" type="date" value="${escapeHtml(defaultChecklistDate)}" required></div>
           <div class="field"><label>Location/Name</label><input name="location_name" type="text" maxlength="160" required></div>
           <div class="field"><label>Duration (HH:MM)</label><input name="duration" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" required></div>
