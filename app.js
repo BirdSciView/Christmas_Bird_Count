@@ -1959,6 +1959,14 @@ async function openCompilerSubmission(submissionId) {
     return;
   }
   const party = partyResult.data;
+  const additionalParticipantsResult = await supabase.from("submission_participants")
+    .select("id,name,sort_order").eq("submission_id", submissionId).order("sort_order");
+  if (additionalParticipantsResult.error) {
+    app.innerHTML = `<section class="card"><h2>Couldn't load additional participants</h2><p class="empty-note">${escapeHtml(additionalParticipantsResult.error.message)}</p><button class="button secondary" id="compiler-back" type="button">Back to queue</button></section>`;
+    document.getElementById("compiler-back")?.addEventListener("click", setupCompilerPortal);
+    return;
+  }
+  const additionalParticipants = additionalParticipantsResult.data || [];
   const [compilerAreasResult, compilerSubareasResult] = await Promise.all([
     supabase.from("areas").select("id,name,count_year_id,sort_order").order("sort_order"),
     supabase.from("subareas").select("id,name,area_id,sort_order").order("sort_order")
@@ -2091,6 +2099,11 @@ async function openCompilerSubmission(submissionId) {
           <div class="field"><label for="compiler-submission-subarea">Subarea</label><select id="compiler-submission-subarea" name="subarea_id" required><option value="">Choose a subarea</option>${compilerSubareas.filter(item => item.area_id === party.area_id).map(item => `<option value="${item.id}" ${item.id === party.subarea_id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}</select></div>
           <div class="actions"><button class="button" type="submit">Save submission information</button><span class="helper" id="compiler-submission-location-message" role="status" aria-live="polite"></span></div>
         </form>
+      </article>
+      <article class="card span-12">
+        <div class="eyebrow">Participant details</div><h2 style="margin-top:7px">Additional participants</h2>
+        <p class="helper">Other people included in this party's submission, excluding the submitting participant.</p>
+        ${additionalParticipants.length ? `<ul class="participant-list">${additionalParticipants.map(person => `<li>${escapeHtml(person.name)}</li>`).join("")}</ul>` : '<p class="empty-note">No additional participants have been entered for this submission.</p>'}
       </article>
       ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
       <article class="card span-12">
