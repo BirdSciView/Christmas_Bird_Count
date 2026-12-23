@@ -1724,7 +1724,7 @@ async function setupCompilerPortal() {
   let additionalParticipants = [];
   if (activeSubmissionIds.length) {
     const result = await supabase.from("submission_participants")
-      .select("submission_id,name,sort_order")
+      .select("id,submission_id,name,sort_order")
       .in("submission_id", activeSubmissionIds)
       .order("sort_order");
     if (result.error) {
@@ -1737,30 +1737,27 @@ async function setupCompilerPortal() {
   const primaryParticipantMap = new Map(
     primaryParticipants.map(person => [person.id, person.display_name])
   );
-  const additionalBySubmission = new Map();
-  additionalParticipants.forEach(person => {
-    if (!additionalBySubmission.has(person.submission_id)) {
-      additionalBySubmission.set(person.submission_id, []);
-    }
-    additionalBySubmission.get(person.submission_id).push(person.name);
-  });
-
-  const participantRosterRows = activeSubmissionItems.flatMap(item => {
+  const participantRoster = activeSubmissionItems.flatMap(item => {
     const party = partyMap.get(item.party_id);
     if (!party) return [];
     const area = areaMap.get(party.area_id) || "Area not found";
     const subarea = subareaMap.get(party.subarea_id) || "Subarea not found";
     const leaderName = primaryParticipantMap.get(party.leader_id) || "Submitting participant";
-    const names = [leaderName, ...(additionalBySubmission.get(item.id) || [])];
-    return names.map(name => `
-      <tr>
-        <td><strong>${escapeHtml(name)}</strong></td>
-        <td>${escapeHtml(party.party_name || "—")}</td>
-        <td>${escapeHtml(area)}</td>
-        <td>${escapeHtml(subarea)}</td>
-        <td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td>
-      </tr>`);
-  }).join("") || '<tr><td colspan="5" class="empty-note">No participant names have been recorded for the active count year yet.</td></tr>';
+    const additional = additionalParticipants.filter(person => person.submission_id === item.id);
+    return [
+      {name:leaderName,kind:"Submitting participant",party:party.party_name||"—",area,subarea,status:item.status,submissionId:item.id},
+      ...additional.map(person => ({name:person.name,kind:"Additional participant",party:party.party_name||"—",area,subarea,status:item.status,submissionId:item.id,participantId:person.id}))
+    ];
+  });
+  const participantRosterRows = participantRoster.map(person => `
+    <tr data-participant-name="${escapeHtml(person.name.toLowerCase())}" data-party-name="${escapeHtml(person.party.toLowerCase())}" data-area-name="${escapeHtml(person.area.toLowerCase())}">
+      <td><strong>${escapeHtml(person.name)}</strong><div class="helper">${escapeHtml(person.kind)}</div></td>
+      <td>${escapeHtml(person.party)}</td>
+      <td>${escapeHtml(person.area)}</td>
+      <td>${escapeHtml(person.subarea)}</td>
+      <td><span class="status ${person.status === "approved" ? "ok" : person.status === "pending" ? "review" : ""}">${escapeHtml(person.status || "unknown")}</span></td>
+      <td>${person.participantId ? `<button class="button small secondary compiler-delete-participant" data-participant-id="${person.participantId}" data-participant-name="${escapeHtml(person.name)}" type="button">Delete</button>` : "—"}</td>
+    </tr>`).join("") || '<tr><td colspan="6" class="empty-note">No participant names have been recorded for the active count year yet.</td></tr>';
 
   const submissionMap = new Map(items.map(item => [item.id, item]));
   const submittedSubareaTotals = new Map();
@@ -1811,8 +1808,10 @@ async function setupCompilerPortal() {
       </article>
       <article class="card span-12">
         <div class="section-title"><div><h2>Participants by count area</h2><span class="helper">${activeYear ? escapeHtml(activeYear.count_name || String(activeYear.year)) : "No active count year"}</span></div></div>
-        <p class="helper">Everyone listed on submissions for the active count year, including the submitting participant and additional participants.</p>
-        <div class="table-wrap"><table><thead><tr><th>Participant</th><th>Party / team</th><th>Area</th><th>Subarea</th><th>Submission status</th></tr></thead><tbody>${participantRosterRows}</tbody></table></div>
+        <p class="helper">Everyone listed on submissions for the active count year. Additional participant entries can be deleted here; submitting participant accounts are protected.</p>
+        <div class="actions"><label for="compiler-participant-sort">Sort participants by</label><select id="compiler-participant-sort" class="input"><option value="name">Name</option><option value="party">Party</option><option value="area">Area</option></select></div>
+        <div class="table-wrap"><table><thead><tr><th>Participant</th><th>Party / team</th><th>Area</th><th>Subarea</th><th>Submission status</th><th>Manage</th></tr></thead><tbody id="compiler-participant-roster">${participantRosterRows}</tbody></table></div>
+        <p class="helper" id="compiler-participant-status" role="status" aria-live="polite"></p>
       </article>
       <article class="card span-12">
         <div class="section-title"><div><h2>Subarea party coverage</h2><span class="helper">${activeYear ? escapeHtml(activeYear.count_name || String(activeYear.year)) : "No active count year"}</span></div></div>
@@ -1824,6 +1823,32 @@ async function setupCompilerPortal() {
     </section>`;
   makeCompilerNavigation([{label:"Overview",selector:".stat-row"},{label:"Submission queue",selector:".compiler-open"},{label:"Participants",selector:"h2:has(+ .helper)"},{label:"Subarea coverage",selector:"h2"}]);
   makeCompilerWindowsCollapsible();
+  const participantSort = document.getElementById("compiler-participant-sort");
+  participantSort?.addEventListener("change", () => {
+    const tbody = document.getElementById("compiler-participant-roster");
+    const rows = [...(tbody?.querySelectorAll("tr[data-participant-name]") || [])];
+    const key = participantSort.value === "party" ? "partyName" : participantSort.value === "area" ? "areaName" : "participantName";
+    rows.sort((a,b) => (a.dataset[key] || "").localeCompare(b.dataset[key] || ""));
+    rows.forEach(row => tbody.appendChild(row));
+  });
+  document.querySelectorAll(".compiler-delete-participant").forEach(button => button.addEventListener("click", async () => {
+    const participantId = button.dataset.participantId;
+    const participantName = button.dataset.participantName || "this additional participant";
+    if (!window.confirm("Remove " + participantName + " from this submission? This will not delete a participant account or the submission.")) return;
+    const status = document.getElementById("compiler-participant-status");
+    button.disabled = true;
+    if (status) status.textContent = "Removing " + participantName + "…";
+    try {
+      const result = await supabase.from("submission_participants").delete().eq("id", participantId).select("id").maybeSingle();
+      if (result.error) throw result.error;
+      if (!result.data) throw new Error("No participant entry was deleted. Check compiler permissions.");
+      if (status) status.textContent = participantName + " removed.";
+      await setupCompilerPortal();
+    } catch (error) {
+      button.disabled = false;
+      if (status) status.textContent = "Could not remove participant: " + (error?.message || String(error));
+    }
+  }));
   document.querySelectorAll(".compiler-open").forEach(button => button.addEventListener("click", () => openCompilerSubmission(button.dataset.submissionId)));
   document.querySelectorAll(".compiler-send-pending").forEach(button => button.addEventListener("click", async () => {
     const submissionId = button.dataset.submissionId;
