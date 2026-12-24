@@ -260,8 +260,19 @@ async function setupPublicResults() {
   const speciesHtml = topSpecies.length ? topSpecies.map(item => `
     <div><div class="bar-top"><span>${escapeHtml(item.name)}</span><strong>${item.count.toLocaleString()}</strong></div>
     <div class="bar-track"><div class="bar-fill" style="width:${item.count/maxSpeciesCount*100}%"></div></div></div>`).join("") : '<p class="empty-note">No count-day species have been approved yet.</p>';
+  const areaSummaryTotals = [...areaStats.values()].reduce((total, item) => ({
+    birds: total.birds + item.birds,
+    fieldObservers: total.fieldObservers + item.fieldObservers,
+    dayHours: total.dayHours + item.footHours + item.vehicleHours + item.otherHours + item.feederHours,
+    nocturnalHours: total.nocturnalHours + item.nocturnalHours,
+    dayDistance: total.dayDistance + item.distance,
+    nocturnalDistance: total.nocturnalDistance + item.nocturnalDistance,
+    minimumParties: total.minimumParties + item.minimumParties,
+    maximumParties: total.maximumParties + item.maximumParties
+  }), {birds:0,fieldObservers:0,dayHours:0,nocturnalHours:0,dayDistance:0,nocturnalDistance:0,minimumParties:0,maximumParties:0});
   const areaRows = [...areaStats.values()].map(item => `
-    <tr><td><strong>${escapeHtml(item.name)}</strong></td><td>${item.species.size}</td><td>${item.birds.toLocaleString()}</td><td>${item.parties.size}</td><td>${item.fieldObservers.toLocaleString()}</td><td>${formatHours(item.footHours + item.vehicleHours + item.otherHours + item.feederHours)}</td><td>${formatHours(item.nocturnalHours)}</td><td>${item.distance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td><td>${item.nocturnalDistance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td><td>${item.minimumParties.toLocaleString()}–${item.maximumParties.toLocaleString()}</td></tr>`).join("");
+    <tr><td><strong>${escapeHtml(item.name)}</strong></td><td>${item.species.size}</td><td>${item.birds.toLocaleString()}</td><td>${item.parties.size}</td><td>${item.fieldObservers.toLocaleString()}</td><td>${formatHours(item.footHours + item.vehicleHours + item.otherHours + item.feederHours)}</td><td>${formatHours(item.nocturnalHours)}</td><td>${item.distance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td><td>${item.nocturnalDistance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td><td>${item.minimumParties.toLocaleString()}–${item.maximumParties.toLocaleString()}</td></tr>`).join("") + `
+    <tr class="total-row"><th scope="row">Total</th><td>${speciesTotal.toLocaleString()}</td><td>${areaSummaryTotals.birds.toLocaleString()}</td><td>${reportingParties.toLocaleString()}</td><td>${areaSummaryTotals.fieldObservers.toLocaleString()}</td><td>${formatHours(areaSummaryTotals.dayHours)}</td><td>${formatHours(areaSummaryTotals.nocturnalHours)}</td><td>${areaSummaryTotals.dayDistance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td><td>${areaSummaryTotals.nocturnalDistance.toLocaleString(undefined,{maximumFractionDigits:1})} km</td><td>${areaSummaryTotals.minimumParties.toLocaleString()}–${areaSummaryTotals.maximumParties.toLocaleString()}</td></tr>`;
   const countWeekRecords = checklists.filter(item => item.count_period === "count_week").length;
   const nocturnalChecklistCount = nocturnalChecklists.length;
   host.innerHTML = `
