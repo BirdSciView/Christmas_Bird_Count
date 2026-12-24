@@ -1040,6 +1040,7 @@ async function openObservationEditor(submissionId, countYear) {
               observation_date: observationDate,
               location_name: locationName,
               source_url: sourceUrl,
+              trip_report_url: url,
               ebird_transport_method: travelMethod,
               ebird_duration_hours: Number.isFinite(duration) ? duration : null,
               ebird_distance_km: Number.isFinite(distance) ? distance : null,
@@ -1948,7 +1949,7 @@ async function openCompilerSubmission(submissionId) {
   app.innerHTML = '<section class="card"><p class="empty-note">Loading submission details…</p></section>';
   const [submissionResult, checklistResult] = await Promise.all([
     supabase.from("submissions").select("id,party_id,status,submission_type,source_url,compiler_notes,created_at").eq("id", submissionId).single(),
-    supabase.from("checklists").select("id,observation_date,count_period,location_name,source_url,source_checklist_id,duration_hours,distance_km,observer_count,protocol_id,travel_method,include_checklist_effort").eq("submission_id", submissionId).order("observation_date")
+    supabase.from("checklists").select("id,observation_date,count_period,location_name,source_url,trip_report_url,source_checklist_id,duration_hours,distance_km,observer_count,protocol_id,travel_method,include_checklist_effort").eq("submission_id", submissionId).order("observation_date")
   ]);
   const failure = submissionResult.error || checklistResult.error;
   if (failure) {
@@ -2044,6 +2045,7 @@ async function openCompilerSubmission(submissionId) {
       <article class="card span-12 compiler-checklist" data-checklist-id="${checklist.id}">
         <div class="section-title"><div><h2>${escapeHtml(checklist.location_name || "Location not provided")} · ${escapeHtml(checklist.observation_date)} · ${escapeHtml((checklist.count_period || "").replaceAll("_"," "))}</h2><span class="helper">${rows.length} observation(s)</span></div>
           ${checklist.source_url ? `<a href="${escapeHtml(checklist.source_url)}" target="_blank" rel="noopener noreferrer">Source checklist</a>` : ""}
+          ${checklist.trip_report_url ? `<a href="${escapeHtml(checklist.trip_report_url)}" target="_blank" rel="noopener noreferrer">Trip report</a>` : ""}
         </div>
         <form class="auth-form compiler-checklist-effort-form" data-checklist-id="${checklist.id}">
           <div class="eyebrow">${checklist.source_checklist_id ? "eBird checklist " + escapeHtml(checklist.source_checklist_id) : "Checklist details and effort"}</div>
@@ -2511,6 +2513,7 @@ async function openCompilerSubmission(submissionId) {
               observation_date: observationDate,
               location_name: locationName,
               source_url: sourceUrl,
+              trip_report_url: url,
               ebird_transport_method: travelMethod,
               ebird_duration_hours: Number.isFinite(duration) ? duration : null,
               ebird_distance_km: Number.isFinite(distance) ? distance : null,
