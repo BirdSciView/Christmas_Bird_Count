@@ -2102,8 +2102,11 @@ async function openCompilerSubmission(submissionId) {
       </article>
       <article class="card span-12">
         <div class="eyebrow">Participant details</div><h2 style="margin-top:7px">Additional participants</h2>
-        <p class="helper">Other people included in this party's submission, excluding the submitting participant.</p>
-        ${additionalParticipants.length ? `<ul class="participant-list">${additionalParticipants.map(person => `<li>${escapeHtml(person.name)}</li>`).join("")}</ul>` : '<p class="empty-note">No additional participants have been entered for this submission.</p>'}
+        <p class="helper">Edit the other people included in this party's submission, excluding the submitting participant. Enter one name per line. Leave the box empty if there are no additional participants.</p>
+        <form id="compiler-additional-participants-form" class="auth-form">
+          <div class="field"><label for="compiler-additional-participant-names">Participant names</label><textarea id="compiler-additional-participant-names" name="participant_names" rows="5" placeholder="One participant name per line">${escapeHtml(additionalParticipants.map(person => person.name).join("\n"))}</textarea></div>
+          <div class="actions"><button class="button" type="submit">Save additional participants</button><span class="helper" id="compiler-additional-participants-message" role="status" aria-live="polite"></span></div>
+        </form>
       </article>
       ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
       <article class="card span-12">
@@ -2681,6 +2684,50 @@ async function openCompilerSubmission(submissionId) {
     compilerSubareaSelect.innerHTML = '<option value="">Choose a subarea</option>' + matching.map(item =>
       `<option value="${item.id}">${escapeHtml(item.name)}</option>`
     ).join("");
+  });
+  document.getElementById("compiler-additional-participants-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const message = document.getElementById("compiler-additional-participants-message");
+    const button = form.querySelector('button[type="submit"]');
+    const names = String(new FormData(form).get("participant_names") || "")
+      .split(/\\r?\\n/)
+      .map(name => name.trim())
+      .filter(Boolean);
+    const uniqueNames = [...new Set(names.map(name => name.toLocaleLowerCase()))];
+    if (names.length > 100) {
+      message.textContent = "Please enter no more than 100 additional participants.";
+      return;
+    }
+    if (uniqueNames.length !== names.length) {
+      message.textContent = "Please remove duplicate names before saving.";
+      return;
+    }
+    if (names.some(name => name.length > 160)) {
+      message.textContent = "Each participant name must be 160 characters or fewer.";
+      return;
+    }
+    button.disabled = true;
+    message.textContent = "Saving additional participants…";
+    try {
+      const removed = await supabase.from("submission_participants")
+        .delete().eq("submission_id", submissionId).select("id");
+      if (removed.error) throw removed.error;
+      const records = names.map((name, index) => ({
+        submission_id: submissionId,
+        name,
+        sort_order: index
+      }));
+      if (records.length) {
+        const saved = await supabase.from("submission_participants").insert(records);
+        if (saved.error) throw saved.error;
+      }
+      message.textContent = "Additional participants saved.";
+    } catch (error) {
+      message.textContent = "Could not save additional participants: " + (error?.message || String(error)) + ". If the list was cleared, please re-enter the names and try again.";
+    } finally {
+      button.disabled = false;
+    }
   });
   document.getElementById("compiler-submission-location-form")?.addEventListener("submit", async event => {
     event.preventDefault();
