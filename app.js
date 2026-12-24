@@ -2702,7 +2702,7 @@ async function openCompilerSubmission(submissionId) {
     const message = document.getElementById("compiler-additional-participants-message");
     const button = form.querySelector('button[type="submit"]');
     const names = String(new FormData(form).get("participant_names") || "")
-      .split(/\\r?\\n/)
+      .split(/\r?\n/)
       .map(name => name.trim())
       .filter(Boolean);
     const uniqueNames = [...new Set(names.map(name => name.toLocaleLowerCase()))];
