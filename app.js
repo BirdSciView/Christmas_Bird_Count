@@ -1535,7 +1535,7 @@ function makeCompilerWindowsCollapsible() {
 
     const panel = document.createElement("details");
     panel.className = card.className + " collapse-card compiler-window";
-    panel.open = true;
+    panel.open = false;
 
     const summary = document.createElement("summary");
     summary.textContent = label;
@@ -1665,6 +1665,19 @@ async function setupCompilerPortal() {
   }
 
   const items = submissions || [];
+  const submitterIds = [...new Set(items.map(item => item.submitted_by).filter(Boolean))];
+  let submitterProfiles = [];
+  if (submitterIds.length) {
+    const result = await supabase.from("participants")
+      .select("user_id,display_name")
+      .in("user_id", submitterIds);
+    if (result.error) {
+      app.innerHTML = `<section class="card"><h2>Couldn't load submitting participant names</h2><p class="empty-note">${escapeHtml(result.error.message)}</p></section>`;
+      return;
+    }
+    submitterProfiles = result.data || [];
+  }
+  const submitterMap = new Map(submitterProfiles.map(person => [person.user_id, person.display_name]));
   const partyIds = [...new Set(items.map(item => item.party_id).filter(Boolean))];
   let parties = [];
   if (partyIds.length) {
@@ -1802,7 +1815,7 @@ async function setupCompilerPortal() {
     const location = [area, subarea].filter(Boolean).join(" · ") || "Area not found";
     const label = party?.party_name || location;
     const date = item.submitted_at || item.created_at;
-    return `<tr data-queue-party="${escapeHtml((party?.party_name || "").toLowerCase())}" data-queue-area="${escapeHtml(location.toLowerCase())}" data-queue-status="${escapeHtml((item.status || "unknown").toLowerCase())}"><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div></td><td>${escapeHtml((item.submission_type || "unknown").replaceAll("_", " "))}</td><td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td><td>${date ? new Date(date).toLocaleDateString() : "—"}</td><td><div class="actions"><button class="button small secondary compiler-open" data-submission-id="${item.id}" type="button">Review</button>${item.status === "draft" || item.status === "approved" ? `<button class="button small secondary compiler-send-pending" data-submission-id="${item.id}" data-current-status="${item.status}" data-submission-label="${escapeHtml(label)}" type="button">Send to pending</button>` : ""}<button class="button small secondary compiler-delete" data-submission-id="${item.id}" data-submission-label="${escapeHtml(label)}" type="button">Delete</button></div><p class="helper compiler-delete-status" id="delete-status-${item.id}" role="status" aria-live="polite"></p></td></tr>`;
+    return `<tr data-queue-party="${escapeHtml((party?.party_name || "").toLowerCase())}" data-queue-area="${escapeHtml(location.toLowerCase())}" data-queue-status="${escapeHtml((item.status || "unknown").toLowerCase())}"><td><strong>${escapeHtml(label)}</strong><div class="helper">${escapeHtml(location)}</div><div class="helper">Submitted by: ${escapeHtml(submitterMap.get(item.submitted_by) || "Name unavailable")}</div></td><td>${escapeHtml((item.submission_type || "unknown").replaceAll("_", " "))}</td><td><span class="status ${item.status === "approved" ? "ok" : item.status === "pending" ? "review" : ""}">${escapeHtml(item.status || "unknown")}</span></td><td>${date ? new Date(date).toLocaleDateString() : "—"}</td><td><div class="actions"><button class="button small secondary compiler-open" data-submission-id="${item.id}" type="button">Review</button>${item.status === "draft" || item.status === "approved" ? `<button class="button small secondary compiler-send-pending" data-submission-id="${item.id}" data-current-status="${item.status}" data-submission-label="${escapeHtml(label)}" type="button">Send to pending</button>` : ""}<button class="button small secondary compiler-delete" data-submission-id="${item.id}" data-submission-label="${escapeHtml(label)}" type="button">Delete</button></div><p class="helper compiler-delete-status" id="delete-status-${item.id}" role="status" aria-live="polite"></p></td></tr>`;
   }).join("") : '<tr><td colspan="5" class="empty-note">No submissions have been created yet.</td></tr>';
 
   app.innerHTML = `
