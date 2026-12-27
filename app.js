@@ -135,11 +135,16 @@ async function setupPublicResults() {
   const speciesIds = [...new Set(observations.map(item => item.species_id))];
   let species = [];
   if (speciesIds.length) {
-    const result = await supabase.from("species").select("id,common_name").in("id", speciesIds);
+    const result = await supabase.from("species").select("id,common_name,scientific_name").in("id", speciesIds);
     if (result.error) return fail(result.error.message);
     species = result.data || [];
   }
   const speciesMap = new Map(species.map(item => [item.id, item.common_name]));
+  // "sp." records remain visible in the species list but are not full species for CBC tallies.
+  const fullSpeciesIds = new Set(species
+    .filter(item => !/\bsp\.?\s*$/i.test(String(item.scientific_name || "").trim()) &&
+                    !/\bsp\.?\s*$/i.test(String(item.common_name || "").trim()))
+    .map(item => item.id));
   const checklistSubmission = new Map(checklists.map(item => [item.id, item.submission_id]));
   const submissionParty = new Map(submissions.map(item => [item.id, item.party_id]));
   const areaStats = new Map(areas.map(area => [area.id, {name:area.name, species:new Set(), birds:0, parties:new Set(), fieldObservers:0, feederWatchers:0, footHours:0, vehicleHours:0, otherHours:0, feederHours:0, nocturnalHours:0, nocturnalDistance:0, distance:0, minimumParties:0, maximumParties:0}]));
@@ -203,7 +208,7 @@ async function setupPublicResults() {
     const stats = party ? areaStats.get(party.area_id) : null;
     const name = speciesMap.get(item.species_id) || "Unknown species";
     if (stats) {
-      stats.species.add(item.species_id);
+      if (fullSpeciesIds.has(item.species_id)) stats.species.add(item.species_id);
       stats.parties.add(partyId);
     }
     if (item.presence_only) {
@@ -250,7 +255,9 @@ async function setupPublicResults() {
   const nocturnalBirdTotal = [...nocturnalSpeciesTotals.values()].reduce((sum, value) => sum + value, 0);
   const nocturnalSpeciesTotal = new Set(nocturnalObservations.map(item => item.species_id)).size;
   const birdTotal = [...speciesTotals.values()].reduce((sum, value) => sum + value, 0);
-  const speciesTotal = new Set(countDayObservations.map(item => item.species_id)).size;
+  const speciesTotal = new Set(countDayObservations
+    .map(item => item.species_id)
+    .filter(id => fullSpeciesIds.has(id))).size;
   const reportingParties = new Set(submissions.filter(item => partyMap.has(item.party_id)).map(item => item.party_id)).size;
   const reportingAreas = [...areaStats.values()].filter(item => item.parties.size).length;
   const allSpecies = [...new Set(countDayObservations.map(item => item.species_id))]
