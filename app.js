@@ -2226,7 +2226,7 @@ async function openCompilerSubmission(submissionId) {
           </div>
           <div class="actions"><button class="button secondary small" type="submit">Save checklist details and effort</button><span class="helper compiler-checklist-effort-message" role="status" aria-live="polite"></span></div>
         </form>
-        <label class="check-row" style="margin:0 0 14px"><input class="compiler-include-checklist-effort" type="checkbox" data-checklist-id="${checklist.id}" ${checklist.include_checklist_effort ? "checked" : ""}> Include this checklist&#39;s effort in count totals</label>${checklist.source_checklist_id && (checklist.latitude == null || checklist.longitude == null) ? `<div class="actions" style="margin:0 0 12px"><button class="button secondary small compiler-recover-coordinates" type="button" data-source-checklist-id="${escapeHtml(checklist.source_checklist_id)}">Recover coordinates from eBird</button><span class="helper compiler-coordinate-message" role="status" aria-live="polite"></span></div>` : checklist.source_checklist_id ? `<p class="helper" style="margin:0 0 12px">Coordinates: ${Number(checklist.latitude).toFixed(5)}, ${Number(checklist.longitude).toFixed(5)}${checklist.coordinate_status === "approximate" ? " (approximate)" : ""}</p>` : ""}<button class="button secondary small compiler-delete-checklist" type="button" data-checklist-id="${checklist.id}" data-checklist-label="${escapeHtml(checklist.source_checklist_id || checklist.source_url || (checklist.observation_date + " checklist"))}">${checklist.source_checklist_id ? "Delete imported eBird checklist" : "Delete checklist"}</button>
+        <label class="check-row" style="margin:0 0 14px"><input class="compiler-include-checklist-effort" type="checkbox" data-checklist-id="${checklist.id}" ${checklist.include_checklist_effort ? "checked" : ""}> Include this checklist&#39;s effort in count totals</label>${checklist.source_checklist_id && (checklist.latitude == null || checklist.longitude == null) ? `<div class="compiler-coordinate-entry" style="margin:0 0 14px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fffdf6"><strong>Recover exact coordinates</strong><p class="helper">Open the eBird checklist, copy the link from its map icon, and paste it below.</p><div class="field"><label>Google Maps link</label><input class="compiler-coordinate-link" type="url" inputmode="url" placeholder="https://www.google.com/maps/search/?api=1&query=43.123,-80.456" autocomplete="off"></div><div class="actions"><button class="button secondary small compiler-save-coordinates" type="button" data-checklist-id="${checklist.id}">Save coordinates</button><span class="helper compiler-coordinate-message" role="status" aria-live="polite"></span></div></div>` : checklist.source_checklist_id ? `<p class="helper" style="margin:0 0 12px">Coordinates: ${Number(checklist.latitude).toFixed(5)}, ${Number(checklist.longitude).toFixed(5)}${checklist.coordinate_status === "approximate" ? " (approximate)" : checklist.coordinate_status === "exact" ? " (exact)" : ""}</p>` : ""}<button class="button secondary small compiler-delete-checklist" type="button" data-checklist-id="${checklist.id}" data-checklist-label="${escapeHtml(checklist.source_checklist_id || checklist.source_url || (checklist.observation_date + " checklist"))}">${checklist.source_checklist_id ? "Delete imported eBird checklist" : "Delete checklist"}</button>
         <div class="table-wrap"><table><thead><tr><th>Species</th><th>Count</th><th>Presence only</th><th>Feeder</th><th>Notes</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
         <details class="compiler-add-observation">
           <summary class="button secondary small">Add species observation</summary>
@@ -2833,27 +2833,53 @@ async function openCompilerSubmission(submissionId) {
   document.getElementById("return-submission")?.addEventListener("click", () =>
     changeSubmissionStatus("draft", "Return this submission to the participant as a draft? They will be able to edit it again."));
 
-  document.querySelectorAll(".compiler-recover-coordinates").forEach(button => button.addEventListener("click", async () => {
-    const checklistId = button.dataset.sourceChecklistId;
+  document.querySelectorAll(".compiler-save-coordinates").forEach(button => button.addEventListener("click", async () => {
     const card = button.closest(".compiler-checklist");
+    const input = card?.querySelector(".compiler-coordinate-link");
     const message = card?.querySelector(".compiler-coordinate-message");
-    button.disabled = true;
-    if (message) message.textContent = "Checking eBird for coordinates…";
+    const rawLink = String(input?.value || "").trim();
+    if (!rawLink) {
+      if (message) message.textContent = "Paste the Google Maps link first.";
+      return;
+    }
+    let latitude, longitude;
     try {
-      const { data, error } = await supabase.functions.invoke("ebird-checklist", {
-        body: { action: "recoverCoordinates", checklistId }
-      });
-      if (error) throw error;
-      const updatedRows = Number(data?.updatedRows ?? data?.updatedCount ?? data?.updated);
-      if (data?.success === true && (Number.isFinite(updatedRows) ? updatedRows > 0 : true)) {
-        if (message) message.textContent = "Coordinates recovered. Refreshing checklist…";
-        await openCompilerSubmission(submissionId);
-        return;
+      const parsedUrl = new URL(rawLink);
+      const query = parsedUrl.searchParams.get("query") || parsedUrl.searchParams.get("q");
+      const queryPair = query && query.match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
+      const pathPair = parsedUrl.pathname.match(/@(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/);
+      const pair = queryPair || pathPair;
+      if (!/^https?:$/.test(parsedUrl.protocol) || !/(^|\.)google\.[^/]+$/.test(parsedUrl.hostname) || !parsedUrl.pathname.toLowerCase().includes("maps")) {
+        throw new Error("Please paste the Google Maps link copied from the eBird map icon.");
       }
-      if (message) message.textContent = data?.message || data?.reason || "eBird did not provide coordinates for this checklist. No changes were made.";
-      button.disabled = false;
+      if (!pair) throw new Error("No latitude and longitude were found in that link.");
+      latitude = Number(pair[1]);
+      longitude = Number(pair[2]);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+        throw new Error("The coordinates in that link are outside valid latitude/longitude ranges.");
+      }
     } catch (error) {
-      if (message) message.textContent = "Could not recover coordinates: " + (error?.message || String(error));
+      if (message) message.textContent = error?.message || "That does not appear to be a valid Google Maps link.";
+      return;
+    }
+    const checklistId = button.dataset.checklistId;
+    const sourceId = card?.querySelector(".eyebrow")?.textContent?.replace(/^eBird checklist\s*/i, "").trim() || "this checklist";
+    if (!window.confirm("Save exact coordinates for " + sourceId + "?\n\nLatitude: " + latitude + "\nLongitude: " + longitude)) return;
+    button.disabled = true;
+    if (message) message.textContent = "Saving exact coordinates…";
+    try {
+      const { data, error } = await supabase.from("checklists").update({
+        latitude,
+        longitude,
+        coordinate_source: "ebird_map_link",
+        coordinate_status: "exact"
+      }).eq("id", checklistId).select("id").maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("No checklist was updated. Check compiler permissions and try again.");
+      if (message) message.textContent = "Coordinates saved. Refreshing checklist…";
+      await openCompilerSubmission(submissionId);
+    } catch (error) {
+      if (message) message.textContent = "Could not save coordinates: " + (error?.message || String(error));
       button.disabled = false;
     }
   }));
