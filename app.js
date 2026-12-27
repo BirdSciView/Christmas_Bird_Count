@@ -1804,6 +1804,18 @@ async function setupCompilerPortal() {
   );
   const activeSubmissionItems = items.filter(item => activePartyIds.has(item.party_id));
   const activeSubmissionIds = activeSubmissionItems.map(item => item.id);
+  let compilerMapChecklists = [];
+  if (activeSubmissionIds.length) {
+    const result = await supabase.from("checklists")
+      .select("id,submission_id,observation_date,count_period,location_name,source_checklist_id,source_url,latitude,longitude,coordinate_status")
+      .in("submission_id", activeSubmissionIds)
+      .order("observation_date");
+    if (result.error) {
+      app.innerHTML = `<section class="card"><h2>Couldn't load checklist map data</h2><p class="empty-note">${escapeHtml(result.error.message)}</p></section>`;
+      return;
+    }
+    compilerMapChecklists = result.data || [];
+  }
   const activeLeaderIds = [...new Set(
     parties.filter(party => activePartyIds.has(party.id)).map(party => party.leader_id).filter(Boolean)
   )];
@@ -1900,6 +1912,12 @@ async function setupCompilerPortal() {
         <div class="stat"><div class="metric">${drafts}</div><div class="metric-label">Saved drafts</div></div>
         <div class="stat"><div class="metric">${approved}</div><div class="metric-label">Approved</div></div>
       </div></article>
+      <article class="card span-12">
+        <div class="section-title"><div><h2>Checklist locations</h2><span class="helper">Pins are coloured by count area and subarea.</span></div></div>
+        <p class="helper" id="compiler-map-summary">Loading checklist locations…</p>
+        <div id="compiler-checklist-map" class="compiler-checklist-map" role="region" aria-label="Map of checklist locations"></div>
+        <div id="compiler-map-legend" class="compiler-map-legend"></div>
+      </article>
       <article class="card span-12"><div class="section-title"><h2>Submission queue</h2><button class="button secondary" id="compiler-refresh" type="button">Refresh queue</button></div>
         <p class="helper">Use “Send to pending” to move a saved draft into the review queue, or to reopen an approved submission for review. Reopened submissions are removed from public totals until approved again.</p>
         <div class="actions"><label for="compiler-queue-sort">Sort submissions by</label><select id="compiler-queue-sort" class="input"><option value="party">Party</option><option value="area">Area</option><option value="status">Status</option></select></div>
@@ -1920,6 +1938,68 @@ async function setupCompilerPortal() {
       <article class="card span-12"><div class="section-title"><h2>Export count data</h2></div><p class="helper">Download approved records for the active count year. Species observations are sorted by eBird taxonomic order.</p><div class="actions"><button class="button secondary" data-export-kind="species" type="button">Species observations</button><button class="button secondary" data-export-kind="effort" type="button">Effort</button><button class="button secondary" data-export-kind="participants" type="button">Participants</button><button class="button secondary" data-export-kind="weather" type="button">Weather</button></div><p class="helper" id="compiler-export-status" role="status" aria-live="polite"></p></article>
       <article class="card span-12"><div class="section-title"><h2>Compiler account</h2></div><p class="empty-note">Select Review beside a submission to inspect and edit its observations.</p><button class="button secondary" id="compiler-signout" type="button">Sign out</button><p class="helper" id="compiler-message" role="status" aria-live="polite"></p></article>
     </section>`;
+  const mapHost = document.getElementById("compiler-checklist-map");
+  const mapSummary = document.getElementById("compiler-map-summary");
+  const mapLegend = document.getElementById("compiler-map-legend");
+  const locatedChecklists = compilerMapChecklists.filter(item =>
+    Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) &&
+    item.latitude !== null && item.longitude !== null
+  );
+  const unlocatedCount = compilerMapChecklists.length - locatedChecklists.length;
+  if (mapSummary) {
+    mapSummary.textContent = locatedChecklists.length + " of " + compilerMapChecklists.length +
+      " checklists have coordinates" + (unlocatedCount ? "; " + unlocatedCount + " still need a location pin." : ".");
+  }
+  if (mapHost && locatedChecklists.length) {
+    if (typeof L === "undefined") {
+      mapHost.innerHTML = '<p class="empty-note">The map library could not be loaded. Refresh the page to try again.</p>';
+    } else {
+      const checklistMap = L.map(mapHost, { scrollWheelZoom: false }).setView([43.36, -80.32], 11);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>'
+      }).addTo(checklistMap);
+      const subareaOrder = new Map(activeSubareas.map((item, index) => [item.id, index]));
+      const areaOrder = new Map(activeAreas.map((item, index) => [item.id, index]));
+      const partyBySubmission = new Map(activeSubmissionItems.map(item => [item.id, partyMap.get(item.party_id)]));
+      const colourFor = party => {
+        const areaIndex = areaOrder.get(party?.area_id) ?? 0;
+        const subIndex = subareaOrder.get(party?.subarea_id) ?? 0;
+        const hue = (areaIndex * 37 + 125) % 360;
+        const lightness = subIndex % 3 === 0 ? 38 : subIndex % 3 === 1 ? 52 : 64;
+        return "hsl(" + hue + ", 55%, " + lightness + "%)";
+      };
+      const bounds = [];
+      const legendEntries = new Map();
+      locatedChecklists.forEach(checklist => {
+        const party = partyBySubmission.get(checklist.submission_id);
+        if (!party) return;
+        const areaName = areaMap.get(party.area_id) || "Area not assigned";
+        const subareaName = subareaMap.get(party.subarea_id) || "Subarea not assigned";
+        const colour = colourFor(party);
+        const point = [Number(checklist.latitude), Number(checklist.longitude)];
+        bounds.push(point);
+        const label = areaName + " · " + subareaName;
+        legendEntries.set(label, colour);
+        const popup = '<strong>' + escapeHtml(checklist.location_name || "Checklist location") + '</strong><br>' +
+          escapeHtml(checklist.observation_date || "") + '<br>' + escapeHtml(label) + '<br>' +
+          escapeHtml(checklist.count_period || "").replaceAll("_", " ") +
+          (checklist.source_checklist_id ? '<br>' + escapeHtml(checklist.source_checklist_id) : "") +
+          (checklist.source_url ? '<br><a href="' + escapeHtml(checklist.source_url) + '" target="_blank" rel="noopener noreferrer">Open eBird checklist</a>' : "");
+        L.circleMarker(point, {
+          radius: 8, color: colour, weight: 2, fillColor: colour, fillOpacity: 0.85
+        }).addTo(checklistMap).bindPopup(popup);
+      });
+      if (bounds.length > 1) checklistMap.fitBounds(bounds, { padding: [28, 28], maxZoom: 14 });
+      else if (bounds.length === 1) checklistMap.setView(bounds[0], 14);
+      if (mapLegend) mapLegend.innerHTML = [...legendEntries].map(([label, colour]) =>
+        '<span class="compiler-map-legend-item"><i style="background:' + colour + '"></i>' + escapeHtml(label) + '</span>'
+      ).join("");
+      setTimeout(() => checklistMap.invalidateSize(), 150);
+    }
+  } else if (mapHost) {
+    mapHost.innerHTML = '<p class="empty-note">No checklist coordinates have been detected yet. Imports with coordinates will appear here automatically.</p>';
+  }
   makeCompilerNavigation([{label:"Overview",selector:".stat-row"},{label:"Submission queue",selector:".compiler-open"},{label:"Participants",selector:"h2:has(+ .helper)"},{label:"Subarea coverage",selector:"h2"}]);
   makeCompilerWindowsCollapsible();
   const queueSort = document.getElementById("compiler-queue-sort");
