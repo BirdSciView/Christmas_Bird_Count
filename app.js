@@ -532,15 +532,6 @@ async function openObservationEditor(submissionId, countYear) {
     <section class="page-head"><div><div class="eyebrow">Participant portal · ${readOnlyApproved ? "approved submission" : "draft"}</div><h1>${readOnlyApproved ? "Review your submission." : "Enter observations."}</h1><p class="lede">Keep count-day and count-week records separate. Presence-only records are saved without a numeric count.</p></div><span class="pill">${readOnlyApproved ? "Approved" : "Draft submission"}</span></section>
     ${readOnlyApproved ? '<div class="callout"><strong>This submission has been approved.</strong> You can review your observations and effort below. Approved records cannot be edited.</div>' : ""}
     <section class="grid">
-      <article class="card span-12">
-        <div class="eyebrow">Subarea party counts</div><h2 style="margin-top:7px">Minimum and maximum parties</h2>
-        <p class="helper">For this subarea, enter the fewest and greatest number of count parties active at the same time during the count. Do not enter the total number of different parties that visited during the day. These figures belong to this submission only. Other participants reporting in the same subarea enter their own figures separately.</p>
-        <form id="participant-party-effort-form" class="auth-form">
-          <div class="field"><label for="participant-minimum-parties">Minimum simultaneous parties</label><input id="participant-minimum-parties" name="minimum_parties" type="number" min="0" step="1" value="${partyEffort?.minimum_parties ?? ""}" required></div>
-          <div class="field"><label for="participant-maximum-parties">Maximum simultaneous parties</label><input id="participant-maximum-parties" name="maximum_parties" type="number" min="0" step="1" value="${partyEffort?.maximum_parties ?? ""}" required></div>
-          <div class="actions"><button class="button" type="submit">Save minimum and maximum parties</button><span class="helper" id="participant-party-effort-message" role="status" aria-live="polite"></span></div>
-        </form>
-      </article>
       <details class="card span-12 collapse-card"><summary>Additional participants</summary>
         <div class="eyebrow">Count participants</div><h2 style="margin-top:7px">Other people who took part</h2>
         <p class="helper">Add everyone who participated in this submission. Email is optional. Select whether each person would like to receive the final count report.</p>
@@ -577,11 +568,16 @@ async function openObservationEditor(submissionId, countYear) {
         </form>
       </details>
       <details class="card span-12 collapse-card"><summary>Effort for this submission (excluding checklist effort)</summary>
-        <div class="eyebrow">Additional submission effort (excluding checklist effort)</div>
+        <div class="eyebrow">Count effort</div><h2 style="margin-top:7px">Effort for this submission</h2>
         <p class="helper"><strong>Important:</strong> Do not include time or distance already entered on any checklist. Enter only additional effort for this submission. Durations use HH:MM; distances are in kilometres.</p>
+        <form id="participant-party-effort-form" class="auth-form">
+          <div class="field"><label for="participant-minimum-parties">Minimum simultaneous parties</label><input id="participant-minimum-parties" name="minimum_parties" type="number" min="0" step="1" value="${partyEffort?.minimum_parties ?? ""}" required></div>
+          <div class="field"><label for="participant-maximum-parties">Maximum simultaneous parties</label><input id="participant-maximum-parties" name="maximum_parties" type="number" min="0" step="1" value="${partyEffort?.maximum_parties ?? ""}" required></div>
+          <div class="actions"><button class="button" type="submit">Save simultaneous party counts</button><span class="helper" id="participant-party-effort-message" role="status" aria-live="polite"></span></div>
+        </form>
         <form id="participant-effort-form" class="auth-form">
-          <div class="field"><label>Start time</label><input name="start_time" type="time" value="${escapeHtml(effort?.start_time || "")}"></div>
-          <div class="field"><label>Stop time</label><input name="stop_time" type="time" value="${escapeHtml(effort?.stop_time || "")}"></div>
+          <div class="field"><label>Start time</label><input name="start_time" type="time" value="${escapeHtml(effort?.start_time || "")}" required></div>
+          <div class="field"><label>Stop time</label><input name="stop_time" type="time" value="${escapeHtml(effort?.stop_time || "")}" required></div>
           <div class="field"><label>Total field observers</label><input name="field_observers" type="number" min="0" step="1" value="${effort?.field_observers ?? ""}"></div>
           <div class="field"><label>Observers at feeders</label><input name="feeder_watchers" type="number" min="0" step="1" value="${effort?.feeder_watchers ?? ""}"></div>
           <div class="field"><label>Additional foot hours (HH:MM)</label><input name="foot_hours" type="text" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.foot_hours)}"></div>
@@ -2143,20 +2139,16 @@ async function openCompilerSubmission(submissionId) {
       </article>
       ${checklistSections || '<article class="card span-12"><p class="empty-note">No checklists have been added to this submission.</p></article>'}
       <article class="card span-12">
-        <div class="eyebrow">Subarea party counts</div><h2 style="margin-top:7px">Minimum and maximum parties</h2>
-        <p class="helper">These values are the figures reported for this participant's submission. The compiler can correct them here. The minimum and maximum refer to the fewest and greatest number of parties active simultaneously.</p>
+        <div class="eyebrow">Count effort</div><h2 style="margin-top:7px">Additional submission effort (excluding checklist effort)</h2>
+        <p class="helper">Review effort not already reported on individual checklists. Do not duplicate checklist time or distance. All duration fields are entered as <strong>HH:MM</strong> (hours:minutes), for example 02:30. Distances are in kilometres.</p>
         <form id="compiler-party-effort-form" class="auth-form">
           <div class="field"><label for="compiler-minimum-parties">Minimum simultaneous parties</label><input id="compiler-minimum-parties" name="minimum_parties" type="number" min="0" step="1" value="${compilerPartyEffort?.minimum_parties ?? ""}" required></div>
           <div class="field"><label for="compiler-maximum-parties">Maximum simultaneous parties</label><input id="compiler-maximum-parties" name="maximum_parties" type="number" min="0" step="1" value="${compilerPartyEffort?.maximum_parties ?? ""}" required></div>
-          <div class="actions"><button class="button" type="submit">Save minimum and maximum parties</button><span class="helper" id="compiler-party-effort-message" role="status" aria-live="polite"></span></div>
+          <div class="actions"><button class="button" type="submit">Save simultaneous party counts</button><span class="helper" id="compiler-party-effort-message" role="status" aria-live="polite"></span></div>
         </form>
-      </article>
-      <article class="card span-12">
-        <div class="eyebrow">Count effort</div><h2 style="margin-top:7px">Additional submission effort (excluding checklist effort)</h2>
-        <p class="helper">Review effort not already reported on individual checklists. Do not duplicate checklist time or distance. All duration fields are entered as <strong>HH:MM</strong> (hours:minutes), for example 02:30. Distances are in kilometres.</p>
         <form id="compiler-effort-form" class="auth-form">
-          <div class="field"><label for="effort-start-time">Start time</label><input id="effort-start-time" name="start_time" type="time" value="${escapeHtml(effort?.start_time || "")}"></div>
-          <div class="field"><label for="effort-stop-time">Stop time</label><input id="effort-stop-time" name="stop_time" type="time" value="${escapeHtml(effort?.stop_time || "")}"></div>
+          <div class="field"><label for="effort-start-time">Start time</label><input id="effort-start-time" name="start_time" type="time" value="${escapeHtml(effort?.start_time || "")}" required></div>
+          <div class="field"><label for="effort-stop-time">Stop time</label><input id="effort-stop-time" name="stop_time" type="time" value="${escapeHtml(effort?.stop_time || "")}" required></div>
           <div class="field"><label for="effort-field-observers">Total field observers</label><input id="effort-field-observers" name="field_observers" type="number" min="0" step="1" value="${effort?.field_observers ?? ""}"></div>
           <div class="field"><label for="effort-feeder-watchers">Observers at feeders</label><input id="effort-feeder-watchers" name="feeder_watchers" type="number" min="0" step="1" value="${effort?.feeder_watchers ?? ""}"></div>
           <div class="field"><label for="effort-foot-hours">Foot hours (HH:MM)</label><input id="effort-foot-hours" name="foot_hours" type="text" inputmode="numeric" placeholder="HH:MM" pattern="[0-9]{1,3}:[0-5][0-9]" value="${durationToInput(effort?.foot_hours)}"></div>
