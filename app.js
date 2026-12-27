@@ -2115,7 +2115,7 @@ async function openCompilerSubmission(submissionId) {
   app.innerHTML = '<section class="card"><p class="empty-note">Loading submission details…</p></section>';
   const [submissionResult, checklistResult] = await Promise.all([
     supabase.from("submissions").select("id,party_id,status,submission_type,source_url,compiler_notes,created_at").eq("id", submissionId).single(),
-    supabase.from("checklists").select("id,observation_date,count_period,location_name,source_url,trip_report_url,source_checklist_id,duration_hours,distance_km,observer_count,protocol_id,travel_method,include_checklist_effort").eq("submission_id", submissionId).order("observation_date")
+    supabase.from("checklists").select("id,observation_date,count_period,location_name,source_url,trip_report_url,source_checklist_id,latitude,longitude,coordinate_source,coordinate_status,duration_hours,distance_km,observer_count,protocol_id,travel_method,include_checklist_effort").eq("submission_id", submissionId).order("observation_date")
   ]);
   const failure = submissionResult.error || checklistResult.error;
   if (failure) {
@@ -2226,7 +2226,7 @@ async function openCompilerSubmission(submissionId) {
           </div>
           <div class="actions"><button class="button secondary small" type="submit">Save checklist details and effort</button><span class="helper compiler-checklist-effort-message" role="status" aria-live="polite"></span></div>
         </form>
-        <label class="check-row" style="margin:0 0 14px"><input class="compiler-include-checklist-effort" type="checkbox" data-checklist-id="${checklist.id}" ${checklist.include_checklist_effort ? "checked" : ""}> Include this checklist&#39;s effort in count totals</label><button class="button secondary small compiler-delete-checklist" type="button" data-checklist-id="${checklist.id}" data-checklist-label="${escapeHtml(checklist.source_checklist_id || checklist.source_url || (checklist.observation_date + " checklist"))}">${checklist.source_checklist_id ? "Delete imported eBird checklist" : "Delete checklist"}</button>
+        <label class="check-row" style="margin:0 0 14px"><input class="compiler-include-checklist-effort" type="checkbox" data-checklist-id="${checklist.id}" ${checklist.include_checklist_effort ? "checked" : ""}> Include this checklist&#39;s effort in count totals</label>${checklist.source_checklist_id && (checklist.latitude == null || checklist.longitude == null) ? `<div class="actions" style="margin:0 0 12px"><button class="button secondary small compiler-recover-coordinates" type="button" data-source-checklist-id="${escapeHtml(checklist.source_checklist_id)}">Recover coordinates from eBird</button><span class="helper compiler-coordinate-message" role="status" aria-live="polite"></span></div>` : checklist.source_checklist_id ? `<p class="helper" style="margin:0 0 12px">Coordinates: ${Number(checklist.latitude).toFixed(5)}, ${Number(checklist.longitude).toFixed(5)}${checklist.coordinate_status === "approximate" ? " (approximate)" : ""}</p>` : ""}<button class="button secondary small compiler-delete-checklist" type="button" data-checklist-id="${checklist.id}" data-checklist-label="${escapeHtml(checklist.source_checklist_id || checklist.source_url || (checklist.observation_date + " checklist"))}">${checklist.source_checklist_id ? "Delete imported eBird checklist" : "Delete checklist"}</button>
         <div class="table-wrap"><table><thead><tr><th>Species</th><th>Count</th><th>Presence only</th><th>Feeder</th><th>Notes</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
         <details class="compiler-add-observation">
           <summary class="button secondary small">Add species observation</summary>
@@ -2832,6 +2832,31 @@ async function openCompilerSubmission(submissionId) {
     changeSubmissionStatus("approved", "Approve this submission? Its observations will be eligible for the official count."));
   document.getElementById("return-submission")?.addEventListener("click", () =>
     changeSubmissionStatus("draft", "Return this submission to the participant as a draft? They will be able to edit it again."));
+
+  document.querySelectorAll(".compiler-recover-coordinates").forEach(button => button.addEventListener("click", async () => {
+    const checklistId = button.dataset.sourceChecklistId;
+    const card = button.closest(".compiler-checklist");
+    const message = card?.querySelector(".compiler-coordinate-message");
+    button.disabled = true;
+    if (message) message.textContent = "Checking eBird for coordinates…";
+    try {
+      const { data, error } = await supabase.functions.invoke("ebird-checklist", {
+        body: { action: "recoverCoordinates", checklistId }
+      });
+      if (error) throw error;
+      const updatedRows = Number(data?.updatedRows ?? data?.updatedCount ?? data?.updated);
+      if (data?.success === true && (Number.isFinite(updatedRows) ? updatedRows > 0 : true)) {
+        if (message) message.textContent = "Coordinates recovered. Refreshing checklist…";
+        await openCompilerSubmission(submissionId);
+        return;
+      }
+      if (message) message.textContent = data?.message || data?.reason || "eBird did not provide coordinates for this checklist. No changes were made.";
+      button.disabled = false;
+    } catch (error) {
+      if (message) message.textContent = "Could not recover coordinates: " + (error?.message || String(error));
+      button.disabled = false;
+    }
+  }));
 
   document.querySelectorAll(".compiler-delete-checklist").forEach(button => button.addEventListener("click", async () => {
     const checklistId = button.dataset.checklistId;
