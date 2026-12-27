@@ -12,7 +12,7 @@ function cbcExtractChecklistCoordinates(...sources) {
   const inspect = value => {
     if (value === null || value === undefined) return null;
     if (typeof value === "string") {
-      const pair = value.trim().match(/(-?\\d{1,2}(?:\\.\\d+)?)\\s*[,;\\/]\\s*(-?\\d{1,3}(?:\\.\\d+)?)/);
+      const pair = value.trim().match(/(-?\d{1,2}(?:\.\d+)?)\s*[,;/]\s*(-?\d{1,3}(?:\.\d+)?)/);
       return pair ? validPair(pair[1], pair[2]) : null;
     }
     if (typeof value !== "object" || seen.has(value)) return null;
