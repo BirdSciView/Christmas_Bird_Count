@@ -640,6 +640,25 @@ async function openObservationEditor(submissionId, countYear) {
   document.getElementById("participant-final-submit")?.addEventListener("click", async event => {
     const button = event.currentTarget;
     const message = document.getElementById("participant-final-submit-message");
+    const effortForm = document.getElementById("participant-effort-form");
+    const partyForm = document.getElementById("participant-party-effort-form");
+    if (!effortForm?.reportValidity() || !partyForm?.reportValidity()) {
+      message.textContent = "Please complete Start Time, Stop Time, and both simultaneous party counts, then save each section before submitting.";
+      return;
+    }
+    const [savedEffort, savedPartyCounts] = await Promise.all([
+      supabase.from("effort").select("start_time,stop_time").eq("submission_id", submissionId).maybeSingle(),
+      supabase.from("submission_party_counts").select("minimum_parties,maximum_parties").eq("submission_id", submissionId).maybeSingle()
+    ]);
+    if (savedEffort.error || savedPartyCounts.error) {
+      message.textContent = "Could not verify required count effort: " + (savedEffort.error || savedPartyCounts.error).message;
+      return;
+    }
+    if (!savedEffort.data?.start_time || !savedEffort.data?.stop_time ||
+        savedPartyCounts.data?.minimum_parties == null || savedPartyCounts.data?.maximum_parties == null) {
+      message.textContent = "Please save Count Effort, including Start Time, Stop Time, and Minimum and Maximum simultaneous parties, before submitting.";
+      return;
+    }
     if (!window.confirm("Submit this draft to the count compiler? You will not be able to edit it unless the compiler returns it for clarification.")) return;
     button.disabled = true;
     message.textContent = "Checking your checklists…";
