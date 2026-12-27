@@ -1964,7 +1964,9 @@ async function setupCompilerPortal() {
           const subareaName = party ? subareaMap.get(party.subarea_id) || "Subarea" : "Subarea unknown";
           const period = String(checklist.count_period || "").replaceAll("_", " ");
           const detail = [checklist.observation_date, period, areaName + " · " + subareaName].filter(Boolean).join(" · ");
-          return '<li><div><strong>' + escapeHtml(checklist.location_name || "Location not provided") + '</strong><div class="helper">' + escapeHtml(detail) + (checklist.source_checklist_id ? ' · ' + escapeHtml(checklist.source_checklist_id) : '') + '</div></div>' +
+          return '<li class="compiler-coordinate-row"><div><strong>' + escapeHtml(checklist.location_name || "Location not provided") + '</strong><div class="helper">' + escapeHtml(detail) + (checklist.source_checklist_id ? ' · ' + escapeHtml(checklist.source_checklist_id) : '') + '</div>' +
+            '<div class="field" style="margin-top:8px"><label>Google Maps link</label><input class="compiler-coordinate-link" type="url" inputmode="url" placeholder="Paste Google Maps link here" autocomplete="off"></div>' +
+            '<div class="actions"><button class="button secondary small compiler-save-coordinates" type="button" data-checklist-id="' + escapeHtml(checklist.id) + '" data-checklist-label="' + escapeHtml(checklist.source_checklist_id || checklist.location_name || "checklist") + '">Save coordinates</button><span class="helper compiler-coordinate-message" role="status" aria-live="polite"></span></div></div>' +
             (checklist.source_url ? '<a href="' + escapeHtml(checklist.source_url) + '" target="_blank" rel="noopener noreferrer">Open eBird</a>' : '') + '</li>';
         }).join("") + '</ul>';
     }
@@ -2857,7 +2859,7 @@ async function openCompilerSubmission(submissionId) {
     changeSubmissionStatus("draft", "Return this submission to the participant as a draft? They will be able to edit it again."));
 
   document.querySelectorAll(".compiler-save-coordinates").forEach(button => button.addEventListener("click", async () => {
-    const card = button.closest(".compiler-checklist");
+    const card = button.closest(".compiler-coordinate-row") || button.closest(".compiler-checklist");
     const input = card?.querySelector(".compiler-coordinate-link");
     const message = card?.querySelector(".compiler-coordinate-message");
     const rawLink = String(input?.value || "").trim();
@@ -2886,7 +2888,7 @@ async function openCompilerSubmission(submissionId) {
       return;
     }
     const checklistId = button.dataset.checklistId;
-    const sourceId = card?.querySelector(".eyebrow")?.textContent?.replace(/^eBird checklist\s*/i, "").trim() || "this checklist";
+    const sourceId = button.dataset.checklistLabel || card?.querySelector(".eyebrow")?.textContent?.replace(/^eBird checklist\s*/i, "").trim() || "this checklist";
     if (!window.confirm("Save exact coordinates for " + sourceId + "?\n\nLatitude: " + latitude + "\nLongitude: " + longitude)) return;
     button.disabled = true;
     if (message) message.textContent = "Saving exact coordinates…";
