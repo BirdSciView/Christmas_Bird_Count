@@ -1917,6 +1917,7 @@ async function setupCompilerPortal() {
         <p class="helper" id="compiler-map-summary">Loading checklist locations…</p>
         <div id="compiler-checklist-map" class="compiler-checklist-map" role="region" aria-label="Map of checklist locations"></div>
         <div id="compiler-map-legend" class="compiler-map-legend"></div>
+        <div id="compiler-unlocated-list" class="compiler-unlocated-list"></div>
       </article>
       <article class="card span-12"><div class="section-title"><h2>Submission queue</h2><button class="button secondary" id="compiler-refresh" type="button">Refresh queue</button></div>
         <p class="helper">Use “Send to pending” to move a saved draft into the review queue, or to reopen an approved submission for review. Reopened submissions are removed from public totals until approved again.</p>
@@ -1945,7 +1946,29 @@ async function setupCompilerPortal() {
     Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) &&
     item.latitude !== null && item.longitude !== null
   );
-  const unlocatedCount = compilerMapChecklists.length - locatedChecklists.length;
+  const unlocatedChecklists = compilerMapChecklists.filter(item =>
+    item.latitude === null || item.longitude === null ||
+    item.latitude === undefined || item.longitude === undefined
+  );
+  const unlocatedCount = unlocatedChecklists.length;
+  const unlocatedList = document.getElementById("compiler-unlocated-list");
+  if (unlocatedList) {
+    if (!unlocatedChecklists.length) {
+      unlocatedList.innerHTML = '<p class="helper">All checklists have coordinates.</p>';
+    } else {
+      const submissionPartyMap = new Map(activeSubmissionItems.map(item => [item.id, partyMap.get(item.party_id)]));
+      unlocatedList.innerHTML = '<div class="section-title"><div><h3>Checklists without coordinates (' + unlocatedChecklists.length + ')</h3><span class="helper">These checklists still need a map pin. Open each eBird checklist to copy its map link, then use the coordinate recovery field in the submission review.</span></div></div>' +
+        '<ul class="compiler-unlocated-items">' + unlocatedChecklists.map(checklist => {
+          const party = submissionPartyMap.get(checklist.submission_id);
+          const areaName = party ? areaMap.get(party.area_id) || "Area" : "Area unknown";
+          const subareaName = party ? subareaMap.get(party.subarea_id) || "Subarea" : "Subarea unknown";
+          const period = String(checklist.count_period || "").replaceAll("_", " ");
+          const detail = [checklist.observation_date, period, areaName + " · " + subareaName].filter(Boolean).join(" · ");
+          return '<li><div><strong>' + escapeHtml(checklist.location_name || "Location not provided") + '</strong><div class="helper">' + escapeHtml(detail) + (checklist.source_checklist_id ? ' · ' + escapeHtml(checklist.source_checklist_id) : '') + '</div></div>' +
+            (checklist.source_url ? '<a href="' + escapeHtml(checklist.source_url) + '" target="_blank" rel="noopener noreferrer">Open eBird</a>' : '') + '</li>';
+        }).join("") + '</ul>';
+    }
+  }
   if (mapSummary) {
     mapSummary.textContent = locatedChecklists.length + " of " + compilerMapChecklists.length +
       " checklists have coordinates" + (unlocatedCount ? "; " + unlocatedCount + " still need a location pin." : ".");
