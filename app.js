@@ -1986,10 +1986,10 @@ async function setupCompilerPortal() {
     try {
       const parsedUrl = new URL(rawLink);
       const query = parsedUrl.searchParams.get("query") || parsedUrl.searchParams.get("q");
-      const queryPair = query && query.match(/^\\s*(-?\\d{1,2}(?:\\.\\d+)?)\\s*,\\s*(-?\\d{1,3}(?:\\.\\d+)?)\\s*$/);
-      const pathPair = parsedUrl.pathname.match(/@(-?\\d{1,2}(?:\\.\\d+)?),(-?\\d{1,3}(?:\\.\\d+)?)/);
+      const queryPair = query && query.match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
+      const pathPair = parsedUrl.pathname.match(/@(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/);
       const pair = queryPair || pathPair;
-      if (!/^https?:$/.test(parsedUrl.protocol) || !/(^|\\.)google\\.[^/]+$/.test(parsedUrl.hostname) || !parsedUrl.pathname.toLowerCase().includes("maps")) {
+      if (!/^https?:$/.test(parsedUrl.protocol) || !/(^|\.)google\.[^/]+$/.test(parsedUrl.hostname) || !parsedUrl.pathname.toLowerCase().includes("maps")) {
         throw new Error("Please paste the Google Maps link copied from the eBird map icon.");
       }
       if (!pair) throw new Error("No latitude and longitude were found in that link.");
