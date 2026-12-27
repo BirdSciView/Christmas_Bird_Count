@@ -1971,6 +1971,59 @@ async function setupCompilerPortal() {
         }).join("") + '</ul>';
     }
   }
+  unlocatedList?.addEventListener("click", async event => {
+    const button = event.target.closest(".compiler-save-coordinates");
+    if (!button || !unlocatedList.contains(button)) return;
+    const row = button.closest(".compiler-coordinate-row");
+    const input = row?.querySelector(".compiler-coordinate-link");
+    const message = row?.querySelector(".compiler-coordinate-message");
+    const rawLink = String(input?.value || "").trim();
+    if (!rawLink) {
+      if (message) message.textContent = "Paste the Google Maps link first.";
+      return;
+    }
+    let latitude, longitude;
+    try {
+      const parsedUrl = new URL(rawLink);
+      const query = parsedUrl.searchParams.get("query") || parsedUrl.searchParams.get("q");
+      const queryPair = query && query.match(/^\\s*(-?\\d{1,2}(?:\\.\\d+)?)\\s*,\\s*(-?\\d{1,3}(?:\\.\\d+)?)\\s*$/);
+      const pathPair = parsedUrl.pathname.match(/@(-?\\d{1,2}(?:\\.\\d+)?),(-?\\d{1,3}(?:\\.\\d+)?)/);
+      const pair = queryPair || pathPair;
+      if (!/^https?:$/.test(parsedUrl.protocol) || !/(^|\\.)google\\.[^/]+$/.test(parsedUrl.hostname) || !parsedUrl.pathname.toLowerCase().includes("maps")) {
+        throw new Error("Please paste the Google Maps link copied from the eBird map icon.");
+      }
+      if (!pair) throw new Error("No latitude and longitude were found in that link.");
+      latitude = Number(pair[1]);
+      longitude = Number(pair[2]);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+        throw new Error("The coordinates in that link are outside valid latitude/longitude ranges.");
+      }
+    } catch (error) {
+      if (message) message.textContent = error?.message || "That does not appear to be a valid Google Maps link.";
+      return;
+    }
+    const checklistId = button.dataset.checklistId;
+    const checklistLabel = button.dataset.checklistLabel || "this checklist";
+    if (!window.confirm("Save exact coordinates for " + checklistLabel + "?\\n\\nLatitude: " + latitude + "\\nLongitude: " + longitude)) return;
+    button.disabled = true;
+    if (message) message.textContent = "Saving exact coordinates…";
+    try {
+      const { data, error } = await supabase.from("checklists").update({
+        latitude,
+        longitude,
+        coordinate_source: "ebird_map_link",
+        coordinate_status: "exact"
+      }).eq("id", checklistId).select("id").maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("No checklist was updated. Check compiler permissions and try again.");
+      if (message) message.textContent = "Coordinates saved. Refreshing map…";
+      await setupCompilerPortal();
+    } catch (error) {
+      if (message) message.textContent = "Could not save coordinates: " + (error?.message || String(error));
+      button.disabled = false;
+    }
+  });
+
   if (mapSummary) {
     mapSummary.textContent = locatedChecklists.length + " of " + compilerMapChecklists.length +
       " checklists have coordinates" + (unlocatedCount ? "; " + unlocatedCount + " still need a location pin." : ".");
