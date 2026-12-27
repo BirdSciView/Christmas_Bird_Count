@@ -2479,6 +2479,7 @@ async function openCompilerSubmission(submissionId) {
         }
       }
       const locationName = String(imported.locName || imported.loc?.name || imported.loc?.locName || "").trim();
+      const coordinates = cbcExtractChecklistCoordinates(imported, locationName);
       if (!observationDate) {
         throw new Error("eBird did not provide a usable observation date for this checklist.");
       }
@@ -2510,6 +2511,7 @@ async function openCompilerSubmission(submissionId) {
           count_period: values.get("count_period"),
           observation_date: observationDate,
           location_name: locationName,
+          ...coordinates,
           source_url: sourceUrl,
           ebird_transport_method: values.get("ebird_transport_method"),
           ebird_duration_hours: Number.isFinite(Number(imported.durationHrs)) ? Number(imported.durationHrs) : null,
@@ -2663,6 +2665,7 @@ async function openCompilerSubmission(submissionId) {
           const unmatched = imported.observations.filter(obs => !speciesMap.has(obs.speciesCode));
           if (!matched.length) throw new Error("No eBird species codes matched the CBC species list.");
 
+          const coordinates = cbcExtractChecklistCoordinates(imported, item.loc, locationName);
           const duration = Number(imported.durationHrs);
           const distance = Number(imported.effortDistanceKm);
           const observers = Number(imported.numObservers);
@@ -2674,6 +2677,7 @@ async function openCompilerSubmission(submissionId) {
               count_period: countPeriod,
               observation_date: observationDate,
               location_name: locationName,
+              ...coordinates,
               source_url: sourceUrl,
               trip_report_url: url,
               ebird_transport_method: travelMethod,
