@@ -2,6 +2,53 @@ const app = document.getElementById("app");
 const nav = document.getElementById("main-nav");
 const menuToggle = document.getElementById("menu-toggle");
 
+function cbcExtractChecklistCoordinates(...sources) {
+  const validPair = (latitude, longitude) => {
+    const lat = Number(latitude), lon = Number(longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    return { latitude: lat, longitude: lon };
+  };
+  const seen = new Set();
+  const inspect = value => {
+    if (value === null || value === undefined) return null;
+    if (typeof value === "string") {
+      const pair = value.trim().match(/(-?\\d{1,2}(?:\\.\\d+)?)\\s*[,;\\/]\\s*(-?\\d{1,3}(?:\\.\\d+)?)/);
+      return pair ? validPair(pair[1], pair[2]) : null;
+    }
+    if (typeof value !== "object" || seen.has(value)) return null;
+    seen.add(value);
+    if (!Array.isArray(value)) {
+      const entries = Object.entries(value);
+      const lat = entries.find(([key, item]) => /^(lat|latitude)$/i.test(key) && item !== null && item !== "");
+      const lon = entries.find(([key, item]) => /^(lon|lng|long|longitude)$/i.test(key) && item !== null && item !== "");
+      if (lat && lon) {
+        const pair = validPair(lat[1], lon[1]);
+        if (pair) return { ...pair, source: "eBird coordinates" };
+      }
+      for (const [key, item] of entries) if (/title|name|address|location|loc|coord|geo/i.test(key)) {
+        const found = inspect(item);
+        if (found) return found;
+      }
+      return null;
+    }
+    for (const item of value) {
+      const found = inspect(item);
+      if (found) return found;
+    }
+    return null;
+  };
+  for (const source of sources) {
+    const found = inspect(source);
+    if (!found) continue;
+    const inRegion = found.latitude >= 42.5 && found.latitude <= 44.5 && found.longitude >= -82 && found.longitude <= -78.5;
+    return { latitude: found.latitude, longitude: found.longitude,
+      coordinate_source: found.source || "coordinates in location text",
+      coordinate_status: inRegion ? "detected" : "needs_review" };
+  }
+  return { latitude: null, longitude: null, coordinate_source: null, coordinate_status: null };
+}
+
+
 
 function resultsPage() {
   return `
@@ -884,6 +931,7 @@ async function openObservationEditor(submissionId, countYear) {
         throw new Error("None of the eBird species codes matched the CBC species list. No checklist was created.");
       }
 
+      const coordinates = cbcExtractChecklistCoordinates(imported, locationName);
       const sourceUrl = "https://ebird.org/checklist/" + encodeURIComponent(checklistId);
       message.textContent = "Creating the CBC checklist…";
       const { data: newChecklist, error: checklistError } = await supabase
@@ -893,6 +941,7 @@ async function openObservationEditor(submissionId, countYear) {
           count_period: countPeriod,
           observation_date: observationDate,
           location_name: locationName,
+          ...coordinates,
           source_url: sourceUrl,
           ebird_transport_method: transportMethod,
           ebird_duration_hours: Number.isFinite(Number(imported.durationHrs)) ? Number(imported.durationHrs) : null,
@@ -1050,6 +1099,7 @@ async function openObservationEditor(submissionId, countYear) {
           const unmatched = imported.observations.filter(obs => !speciesMap.has(obs.speciesCode));
           if (!matched.length) throw new Error("No eBird species codes matched the CBC species list.");
 
+          const coordinates = cbcExtractChecklistCoordinates(imported, item.loc, locationName);
           const duration = Number(imported.durationHrs);
           const distance = Number(imported.effortDistanceKm);
           const observers = Number(imported.numObservers);
@@ -1061,6 +1111,7 @@ async function openObservationEditor(submissionId, countYear) {
               count_period: countPeriod,
               observation_date: observationDate,
               location_name: locationName,
+              ...coordinates,
               source_url: sourceUrl,
               trip_report_url: url,
               ebird_transport_method: travelMethod,
