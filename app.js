@@ -2036,7 +2036,7 @@ async function setupCompilerPortal() {
     mapSummary.textContent = locatedChecklists.length + " of " + compilerMapChecklists.length +
       " checklists have coordinates" + (unlocatedCount ? "; " + unlocatedCount + " still need a location pin." : ".");
   }
-  if (mapHost && locatedChecklists.length) {
+  if (mapHost) {
     if (typeof L === "undefined") {
       mapHost.innerHTML = '<p class="empty-note">The map library could not be loaded. Refresh the page to try again.</p>';
     } else {
@@ -2045,6 +2045,68 @@ async function setupCompilerPortal() {
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>'
       }).addTo(checklistMap);
+
+      // Draw the count-circle outline, area boundaries and reference markers.
+      try {
+        const response = await fetch("./data/cbc-count-boundaries.compact.json", { cache: "no-cache" });
+        if (!response.ok) throw new Error("Boundary file could not be loaded (" + response.status + ").");
+        const boundaryData = await response.json();
+        const decodePolyline = encoded => {
+          let index = 0, lat = 0, lng = 0;
+          const points = [];
+          const readValue = () => {
+            let result = 0, shift = 0, byte;
+            do {
+              if (index >= encoded.length) throw new Error("Incomplete boundary geometry.");
+              byte = encoded.charCodeAt(index++) - 63;
+              result |= (byte & 0x1f) << shift;
+              shift += 5;
+            } while (byte >= 0x20);
+            return (result & 1) ? ~(result >> 1) : (result >> 1);
+          };
+          while (index < encoded.length) {
+            lat += readValue();
+            lng += readValue();
+            points.push([lat / 1e5, lng / 1e5]);
+          }
+          return points;
+        };
+        const boundaryBounds = [];
+        (boundaryData.features || []).forEach(feature => {
+          if (feature.l) {
+            const points = decodePolyline(feature.l);
+            if (points.length < 2) return;
+            boundaryBounds.push(...points);
+            const isCircle = feature.n === "12km Radius Circle";
+            L.polyline(points, {
+              color: isCircle ? "#b33b32" : "#315f91",
+              weight: isCircle ? 4 : 2.5,
+              opacity: isCircle ? 0.9 : 0.78,
+              dashArray: isCircle ? null : "7 5",
+              interactive: true
+            }).addTo(checklistMap).bindPopup(
+              "<strong>" + escapeHtml(isCircle ? "12 km Count Circle" : "Area boundary") + "</strong>" +
+              (feature.n && !isCircle ? "<br>" + escapeHtml(feature.n) : "")
+            );
+          } else if (Array.isArray(feature.p) && feature.p.length === 2) {
+            const point = [Number(feature.p[0]), Number(feature.p[1])];
+            boundaryBounds.push(point);
+            const isSubarea = feature.n === "1a";
+            L.circleMarker(point, {
+              radius: isSubarea ? 5 : 7,
+              color: isSubarea ? "#8b5a2b" : "#244d36",
+              weight: 2,
+              fillColor: isSubarea ? "#d9a45b" : "#f1e6c8",
+              fillOpacity: 0.95
+            }).addTo(checklistMap).bindTooltip(escapeHtml(feature.n), { permanent: true, direction: "top", offset: [0, -5] });
+          }
+        });
+        if (boundaryBounds.length) checklistMap.fitBounds(L.latLngBounds(boundaryBounds), { padding: [24, 24], maxZoom: 12 });
+        if (mapSummary) mapSummary.textContent += " Count-circle outline, area reference boundaries and area markers are displayed.";
+      } catch (boundaryError) {
+        console.error("CBC boundary overlay:", boundaryError);
+        if (mapSummary) mapSummary.textContent += " Boundary overlay unavailable: " + (boundaryError.message || "unknown error");
+      }
       const subareaOrder = new Map(activeSubareas.map((item, index) => [item.id, index]));
       const areaOrder = new Map(activeAreas.map((item, index) => [item.id, index]));
       const partyBySubmission = new Map(activeSubmissionItems.map(item => [item.id, partyMap.get(item.party_id)]));
@@ -2083,8 +2145,6 @@ async function setupCompilerPortal() {
       ).join("");
       setTimeout(() => checklistMap.invalidateSize(), 150);
     }
-  } else if (mapHost) {
-    mapHost.innerHTML = '<p class="empty-note">No checklist coordinates have been detected yet. Imports with coordinates will appear here automatically.</p>';
   }
   makeCompilerNavigation([{label:"Overview",selector:".stat-row"},{label:"Submission queue",selector:".compiler-open"},{label:"Participants",selector:"h2:has(+ .helper)"},{label:"Subarea coverage",selector:"h2"}]);
   makeCompilerWindowsCollapsible();
