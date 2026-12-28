@@ -2090,12 +2090,35 @@ async function setupCompilerPortal() {
       const boundaryStyle = name => name === "12km Radius Circle"
         ? { color: "#b33b32", weight: 4, opacity: 0.9 }
         : { color: "#315f91", weight: 2.5, opacity: 0.85, dashArray: "7 5" };
+      const bindBoundaryPopup = layer => {
+        const displayName = layer._cbcBoundaryName === "12km Radius Circle" ? "12 km Count Circle" : layer._cbcBoundaryName;
+        layer.bindPopup("<strong>" + escapeHtml(displayName) + "</strong><br><button type=\"button\" class=\"button secondary compiler-rename-boundary\">Rename boundary</button>");
+        layer.off("popupopen");
+        layer.on("popupopen", event => {
+          const renameButton = event.popup.getElement()?.querySelector(".compiler-rename-boundary");
+          renameButton?.addEventListener("click", () => {
+            const currentName = layer._cbcBoundaryName || "Boundary";
+            const nextName = window.prompt("Enter a name for this boundary:", currentName);
+            if (nextName === null) return;
+            const cleanName = nextName.trim();
+            if (!cleanName) {
+              window.alert("Please enter a boundary name.");
+              return;
+            }
+            layer._cbcBoundaryName = cleanName;
+            layer.setStyle(boundaryStyle(cleanName));
+            bindBoundaryPopup(layer);
+            layer.openPopup();
+            markBoundaryChanged();
+          });
+        });
+      };
       const addBoundaryLayer = (id, name, points) => {
         if (!validBoundaryPoints(points)) throw new Error("Invalid line coordinates for " + name);
         const layer = L.polyline(points, boundaryStyle(name)).addTo(boundaryFeatureGroup);
         layer._cbcBoundaryId = id;
         layer._cbcBoundaryName = name;
-        layer.bindPopup("<strong>" + escapeHtml(name === "12km Radius Circle" ? "12 km Count Circle" : name) + "</strong>");
+        bindBoundaryPopup(layer);
         return layer;
       };
       const renderBoundaryFeatures = rows => {
@@ -2184,7 +2207,7 @@ async function setupCompilerPortal() {
             layer._cbcBoundaryId = "boundary-" + crypto.randomUUID();
             layer._cbcBoundaryName = "New boundary";
             layer.setStyle(boundaryStyle(layer._cbcBoundaryName));
-            layer.bindPopup("<strong>New boundary</strong>");
+            bindBoundaryPopup(layer);
             boundaryFeatureGroup.addLayer(layer);
             markBoundaryChanged();
           });
