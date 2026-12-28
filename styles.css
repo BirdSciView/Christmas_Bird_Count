@@ -66,3 +66,8 @@
 .compiler-map-legend-item{display:inline-flex;align-items:center;gap:7px;font-size:.78rem;color:var(--ink)}
 .compiler-map-legend-item i{display:inline-block;width:12px;height:12px;border-radius:50%;border:1px solid rgba(0,0,0,.18)}
 @media(max-width:600px){.compiler-checklist-map{height:420px;min-height:320px}}
+
+/* Editable area and subarea reference markers */
+.cbc-editable-reference-icon{background:transparent;border:0}
+.cbc-editable-reference-icon span{display:block;width:14px;height:14px;border:2px solid #244d36;border-radius:50%;background:#f1e6c8;box-sizing:border-box}
+.cbc-editable-reference-icon span.subarea{width:11px;height:11px;border-color:#8b5a2b;background:#d9a45b;margin:1.5px}
