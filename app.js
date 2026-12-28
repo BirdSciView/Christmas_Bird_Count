@@ -3429,7 +3429,7 @@ async function setupPublicAreaMap() {
   const findButton = document.getElementById("public-map-find-me");
   const clearButton = document.getElementById("public-map-clear-location");
   if (!host || typeof L === "undefined") {
-    if (status) status.textContent = "The map could not be loaded. Please refresh the page.";
+    if (status) status.textContent = "The map library could not be loaded. Please refresh the page.";
     return;
   }
   const map = L.map(host, { scrollWheelZoom: false }).setView([43.36, -80.32], 11);
@@ -3443,33 +3443,96 @@ async function setupPublicAreaMap() {
     Number.isFinite(Number(point[0])) && Number.isFinite(Number(point[1])) &&
     Number(point[0]) >= 42 && Number(point[0]) <= 45 &&
     Number(point[1]) >= -82 && Number(point[1]) <= -78;
-  try {
-    const { data, error } = await window.cbcSupabase.from("cbc_map_features")
-      .select("id,name,feature_type,geometry").order("id");
-    if (error) throw error;
+  const decodeLine = encoded => {
+    let index = 0, lat = 0, lng = 0;
+    const points = [];
+    const read = () => {
+      let result = 0, shift = 0, byte;
+      do {
+        if (index >= encoded.length) throw new Error("Incomplete boundary line.");
+        byte = encoded.charCodeAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20);
+      return (result & 1) ? ~(result >> 1) : (result >> 1);
+    };
+    while (index < encoded.length) {
+      lat += read();
+      lng += read();
+      points.push([lat / 1e5, lng / 1e5]);
+    }
+    return points;
+  };
+  const addRows = rows => {
     const bounds = [];
-    (data || []).forEach(row => {
-      const geometry = row.geometry;
-      if (row.feature_type === "marker" && geometry?.type === "Point") {
+    (rows || []).forEach(row => {
+      const geometry = row.geometry || {};
+      // Use the GeoJSON geometry itself rather than feature_type; this matches
+      // the compiler map and tolerates older saved rows with legacy type labels.
+      if (geometry.type === "Point") {
         const point = [Number(geometry.coordinates?.[1]), Number(geometry.coordinates?.[0])];
         if (!validPoint(point)) return;
         const label = row.name || "Area reference point";
-        const marker = L.circleMarker(point, { radius: 6, color: "#244d36", weight: 2, fillColor: "#f1e6c8", fillOpacity: 1 }).addTo(featureGroup);
-        marker.bindTooltip(escapeHtml(label), { permanent: true, direction: "top", offset: [0, -7] });
+        L.circleMarker(point, {
+          radius: 6, color: "#244d36", weight: 2,
+          fillColor: "#f1e6c8", fillOpacity: 1
+        }).addTo(featureGroup).bindTooltip(escapeHtml(label), {
+          permanent: true, direction: "top", offset: [0, -7], opacity: 1
+        });
         bounds.push(point);
-      } else if (row.feature_type === "line" && geometry?.type === "LineString" && Array.isArray(geometry.coordinates)) {
+      } else if (geometry.type === "LineString" && Array.isArray(geometry.coordinates)) {
         const points = geometry.coordinates.map(point => [Number(point[1]), Number(point[0])]);
         if (points.length < 2 || !points.every(validPoint)) return;
-        const isCircle = row.name === "12km Radius Circle";
-        L.polyline(points, { color: isCircle ? "#b33b32" : "#315f91", weight: isCircle ? 4 : 2.5, opacity: 0.9, dashArray: isCircle ? null : "7 5" }).addTo(featureGroup);
+        const label = String(row.name || "");
+        const isCircle = /12\s*km.*radius|radius.*12\s*km/i.test(label);
+        L.polyline(points, {
+          color: isCircle ? "#b33b32" : "#315f91",
+          weight: isCircle ? 4 : 3,
+          opacity: 1,
+          dashArray: isCircle ? null : "7 5"
+        }).addTo(featureGroup);
         bounds.push(...points);
       }
     });
-    if (!data?.length) throw new Error("No saved map boundaries were found.");
-    if (bounds.length) map.fitBounds(L.latLngBounds(bounds), { padding: [20, 20], maxZoom: 12 });
-    status.textContent = "Map ready. Select Find Me to show your current location.";
+    return bounds;
+  };
+  try {
+    let bounds = [];
+    let usedSavedRows = false;
+    if (window.cbcSupabase) {
+      const { data, error } = await window.cbcSupabase.from("cbc_map_features")
+        .select("id,name,feature_type,geometry").order("id");
+      if (!error && Array.isArray(data) && data.length) {
+        bounds = addRows(data);
+        usedSavedRows = bounds.length > 0;
+      }
+    }
+    if (!usedSavedRows) {
+      // Static KML-derived geometry is a public fallback if anonymous table
+      // access is unavailable or the saved table has not been populated.
+      const response = await fetch("./data/cbc-count-boundaries.compact.json", { cache: "no-cache" });
+      if (!response.ok) throw new Error("Boundary file could not be loaded (" + response.status + ").");
+      const boundaryData = await response.json();
+      const rows = (boundaryData.features || []).map((feature, index) => {
+        if (feature.l) return {
+          id: "static-line-" + index, name: feature.n || ("Boundary " + (index + 1)),
+          geometry: { type: "LineString", coordinates: decodeLine(feature.l).map(point => [point[1], point[0]]) }
+        };
+        if (Array.isArray(feature.p) && feature.p.length === 2) return {
+          id: "static-point-" + index, name: feature.n || "Area reference point",
+          geometry: { type: "Point", coordinates: [Number(feature.p[1]), Number(feature.p[0])] }
+        };
+        return null;
+      }).filter(Boolean);
+      bounds = addRows(rows);
+      if (!bounds.length) throw new Error("No usable boundary lines or area labels were found.");
+      status.textContent = "Showing the original public boundary map. Saved edits could not be loaded.";
+    } else {
+      status.textContent = "Map ready. Select Find Me to show your current location.";
+    }
+    if (bounds.length) map.fitBounds(L.latLngBounds(bounds), { padding: [22, 22], maxZoom: 12 });
   } catch (error) {
-    status.textContent = "Could not load the public map: " + (error?.message || String(error));
+    status.textContent = "Could not load the map: " + (error?.message || String(error));
   }
   findButton?.addEventListener("click", () => {
     if (!navigator.geolocation) {
@@ -3505,7 +3568,9 @@ async function setupPublicAreaMap() {
     clearButton.disabled = true;
     status.textContent = "Location marker cleared.";
   });
-  setTimeout(() => map.invalidateSize(), 100);
+  // Leaflet needs a size refresh after the mobile layout has settled.
+  requestAnimationFrame(() => map.invalidateSize());
+  setTimeout(() => map.invalidateSize(), 350);
 }
 
 function render() {
