@@ -3405,9 +3405,112 @@ async function openCompilerSubmission(submissionId) {
   }));
 }
 
+
+function publicMapPage() {
+  return `
+    <section class="page-head">
+      <div><div class="eyebrow">Cambridge Christmas Bird Count</div><h1>Find your area.</h1>
+      <p class="lede">View the count circle and area boundaries. Use Find Me to see your current location on the map.</p></div>
+    </section>
+    <section class="grid">
+      <article class="card span-12">
+        <div class="section-title"><div><h2>Count area map</h2><span class="helper">Your location is shown only on this device and is not saved.</span></div></div>
+        <div class="actions"><button class="button" id="public-map-find-me" type="button">Find Me</button><button class="button secondary" id="public-map-clear-location" type="button" disabled>Clear location</button></div>
+        <p class="helper" id="public-map-status" role="status" aria-live="polite">Map loading…</p>
+        <div id="public-area-map" class="public-area-map" role="region" aria-label="Public map of the Cambridge Christmas Bird Count circle and area boundaries"></div>
+        <p class="helper">The blue dot shows your current location. Compare it with the area boundaries to determine whether you are inside your assigned area. Location access requires your permission.</p>
+      </article>
+    </section>`;
+}
+
+async function setupPublicAreaMap() {
+  const host = document.getElementById("public-area-map");
+  const status = document.getElementById("public-map-status");
+  const findButton = document.getElementById("public-map-find-me");
+  const clearButton = document.getElementById("public-map-clear-location");
+  if (!host || typeof L === "undefined") {
+    if (status) status.textContent = "The map could not be loaded. Please refresh the page.";
+    return;
+  }
+  const map = L.map(host, { scrollWheelZoom: false }).setView([43.36, -80.32], 11);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>'
+  }).addTo(map);
+  const featureGroup = L.featureGroup().addTo(map);
+  let locationMarker = null;
+  const validPoint = point => Array.isArray(point) && point.length >= 2 &&
+    Number.isFinite(Number(point[0])) && Number.isFinite(Number(point[1])) &&
+    Number(point[0]) >= 42 && Number(point[0]) <= 45 &&
+    Number(point[1]) >= -82 && Number(point[1]) <= -78;
+  try {
+    const { data, error } = await window.cbcSupabase.from("cbc_map_features")
+      .select("id,name,feature_type,geometry").order("id");
+    if (error) throw error;
+    const bounds = [];
+    (data || []).forEach(row => {
+      const geometry = row.geometry;
+      if (row.feature_type === "marker" && geometry?.type === "Point") {
+        const point = [Number(geometry.coordinates?.[1]), Number(geometry.coordinates?.[0])];
+        if (!validPoint(point)) return;
+        const label = row.name || "Area reference point";
+        const marker = L.circleMarker(point, { radius: 6, color: "#244d36", weight: 2, fillColor: "#f1e6c8", fillOpacity: 1 }).addTo(featureGroup);
+        marker.bindTooltip(escapeHtml(label), { permanent: true, direction: "top", offset: [0, -7] });
+        bounds.push(point);
+      } else if (row.feature_type === "line" && geometry?.type === "LineString" && Array.isArray(geometry.coordinates)) {
+        const points = geometry.coordinates.map(point => [Number(point[1]), Number(point[0])]);
+        if (points.length < 2 || !points.every(validPoint)) return;
+        const isCircle = row.name === "12km Radius Circle";
+        L.polyline(points, { color: isCircle ? "#b33b32" : "#315f91", weight: isCircle ? 4 : 2.5, opacity: 0.9, dashArray: isCircle ? null : "7 5" }).addTo(featureGroup);
+        bounds.push(...points);
+      }
+    });
+    if (!data?.length) throw new Error("No saved map boundaries were found.");
+    if (bounds.length) map.fitBounds(L.latLngBounds(bounds), { padding: [20, 20], maxZoom: 12 });
+    status.textContent = "Map ready. Select Find Me to show your current location.";
+  } catch (error) {
+    status.textContent = "Could not load the public map: " + (error?.message || String(error));
+  }
+  findButton?.addEventListener("click", () => {
+    if (!navigator.geolocation) {
+      status.textContent = "This browser does not support location services.";
+      return;
+    }
+    findButton.disabled = true;
+    status.textContent = "Finding your location… Please allow location access if prompted.";
+    navigator.geolocation.getCurrentPosition(position => {
+      const point = [position.coords.latitude, position.coords.longitude];
+      if (locationMarker) map.removeLayer(locationMarker);
+      locationMarker = L.circleMarker(point, {
+        radius: 9, color: "#ffffff", weight: 3, fillColor: "#1677e8", fillOpacity: 1
+      }).addTo(map).bindPopup("Your current location");
+      map.setView(point, Math.max(map.getZoom(), 13));
+      locationMarker.openPopup();
+      clearButton.disabled = false;
+      findButton.disabled = false;
+      status.textContent = "Your location is shown as a blue dot. It has not been saved.";
+    }, error => {
+      const messages = {
+        1: "Location permission was denied. Allow location access in your browser settings and try again.",
+        2: "Your location is currently unavailable. Try again in a moment.",
+        3: "The location request timed out. Please try again."
+      };
+      status.textContent = messages[error.code] || "Could not get your location. Please try again.";
+      findButton.disabled = false;
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+  });
+  clearButton?.addEventListener("click", () => {
+    if (locationMarker) map.removeLayer(locationMarker);
+    locationMarker = null;
+    clearButton.disabled = true;
+    status.textContent = "Location marker cleared.";
+  });
+  setTimeout(() => map.invalidateSize(), 100);
+}
+
 function render() {
   const route = location.hash.replace(/^#\/?/, "") || "results";
-  const pages = {results:resultsPage, submit:submitPage, admin:adminPage};
+  const pages = {results:resultsPage, submit:submitPage, admin:adminPage, map:publicMapPage};
   const selected = pages[route] ? route : "results";
   app.innerHTML = pages[selected]();
   document.querySelectorAll("[data-route]").forEach(link => {
@@ -3416,6 +3519,7 @@ function render() {
   nav.classList.remove("open");
   menuToggle.setAttribute("aria-expanded", "false");
   if (selected === "results") setupPublicResults();
+  if (selected === "map") setupPublicAreaMap();
   if (selected === "submit") setupParticipantPortal();
   if (selected === "admin") setupCompilerPortal();
 }
