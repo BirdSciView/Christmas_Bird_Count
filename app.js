@@ -1915,6 +1915,8 @@ async function setupCompilerPortal() {
       <article class="card span-12">
         <div class="section-title"><div><h2>Checklist locations</h2><span class="helper">Pins are coloured by count area and subarea.</span></div></div>
         <p class="helper" id="compiler-map-summary">Loading checklist locations…</p>
+        <div class="actions compiler-boundary-actions"><button class="button secondary small" id="compiler-boundary-save" type="button" disabled>Save boundary changes</button><button class="button secondary small" id="compiler-boundary-cancel" type="button" disabled>Discard unsaved edits</button><span class="helper" id="compiler-boundary-status" role="status" aria-live="polite">Loading editable boundaries…</span></div>
+        <p class="helper">Use the map’s draw tool to add a boundary line, the edit tool to move its vertices, or the delete tool to remove a line. The green and brown reference markers are not editable.</p>
         <div id="compiler-checklist-map" class="compiler-checklist-map" role="region" aria-label="Map of checklist locations"></div>
         <div id="compiler-map-legend" class="compiler-map-legend"></div>
         <div id="compiler-unlocated-list" class="compiler-unlocated-list"></div>
@@ -2046,81 +2048,186 @@ async function setupCompilerPortal() {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>'
       }).addTo(checklistMap);
 
-      // Draw the count-circle outline, area boundaries and reference markers.
+      // Editable count-circle and area-boundary lines. Reference markers and checklist pins remain separate.
+      const boundaryFeatureGroup = L.featureGroup().addTo(checklistMap);
+      const boundaryEditStatus = document.getElementById("compiler-boundary-status");
+      const boundarySaveButton = document.getElementById("compiler-boundary-save");
+      const boundaryCancelButton = document.getElementById("compiler-boundary-cancel");
+      let boundaryRows = [];
+      let boundaryChanged = false;
+      let boundarySaving = false;
+      const setBoundaryStatus = message => { if (boundaryEditStatus) boundaryEditStatus.textContent = message; };
+      const markBoundaryChanged = () => {
+        boundaryChanged = true;
+        if (boundarySaveButton) boundarySaveButton.disabled = false;
+        if (boundaryCancelButton) boundaryCancelButton.disabled = false;
+        setBoundaryStatus("Unsaved map changes. Select Save boundary changes to keep them.");
+      };
+      const decodePolyline = encoded => {
+        let index = 0, lat = 0, lng = 0;
+        const points = [];
+        const readValue = () => {
+          let result = 0, shift = 0, byte;
+          do {
+            if (index >= encoded.length) throw new Error("Incomplete boundary geometry.");
+            byte = encoded.charCodeAt(index++) - 63;
+            result |= (byte & 0x1f) << shift;
+            shift += 5;
+          } while (byte >= 0x20);
+          return (result & 1) ? ~(result >> 1) : (result >> 1);
+        };
+        while (index < encoded.length) {
+          lat += readValue();
+          lng += readValue();
+          points.push([lat / 1e5, lng / 1e5]);
+        }
+        return points;
+      };
+      const validBoundaryPoints = points => Array.isArray(points) && points.length >= 2 &&
+        points.every(point => Number.isFinite(Number(point[0])) && Number.isFinite(Number(point[1])) &&
+          Number(point[0]) >= 42 && Number(point[0]) <= 45 &&
+          Number(point[1]) >= -82 && Number(point[1]) <= -78);
+      const boundaryStyle = name => name === "12km Radius Circle"
+        ? { color: "#b33b32", weight: 4, opacity: 0.9 }
+        : { color: "#315f91", weight: 2.5, opacity: 0.85, dashArray: "7 5" };
+      const addBoundaryLayer = (id, name, points) => {
+        if (!validBoundaryPoints(points)) throw new Error("Invalid line coordinates for " + name);
+        const layer = L.polyline(points, boundaryStyle(name)).addTo(boundaryFeatureGroup);
+        layer._cbcBoundaryId = id;
+        layer._cbcBoundaryName = name;
+        layer.bindPopup("<strong>" + escapeHtml(name === "12km Radius Circle" ? "12 km Count Circle" : name) + "</strong>");
+        return layer;
+      };
+      const renderBoundaryFeatures = rows => {
+        boundaryFeatureGroup.clearLayers();
+        rows.forEach(row => {
+          const coordinates = row.geometry?.type === "LineString" ? row.geometry.coordinates : [];
+          const points = coordinates.map(point => [Number(point[1]), Number(point[0])]);
+          addBoundaryLayer(row.id, row.name, points);
+        });
+      };
+      const refreshBoundaryButtons = () => {
+        if (boundarySaveButton) boundarySaveButton.disabled = !boundaryChanged || boundarySaving;
+        if (boundaryCancelButton) boundaryCancelButton.disabled = !boundaryChanged || boundarySaving;
+      };
+      const getCurrentBoundaryRows = () => {
+        const rows = [];
+        boundaryFeatureGroup.eachLayer(layer => {
+          const points = layer.getLatLngs().map(point => [point.lat, point.lng]);
+          if (!validBoundaryPoints(points)) throw new Error("A boundary line has invalid or out-of-circle coordinates.");
+          rows.push({
+            id: layer._cbcBoundaryId || ("boundary-" + crypto.randomUUID()),
+            name: layer._cbcBoundaryName || "New boundary",
+            feature_type: "line",
+            geometry: { type: "LineString", coordinates: points.map(point => [point[1], point[0]]) }
+          });
+        });
+        return rows;
+      };
       try {
         const response = await fetch("./data/cbc-count-boundaries.compact.json", { cache: "no-cache" });
         if (!response.ok) throw new Error("Boundary file could not be loaded (" + response.status + ").");
         const boundaryData = await response.json();
-        const decodePolyline = encoded => {
-          let index = 0, lat = 0, lng = 0;
-          const points = [];
-          const readValue = () => {
-            let result = 0, shift = 0, byte;
-            do {
-              if (index >= encoded.length) throw new Error("Incomplete boundary geometry.");
-              byte = encoded.charCodeAt(index++) - 63;
-              result |= (byte & 0x1f) << shift;
-              shift += 5;
-            } while (byte >= 0x20);
-            return (result & 1) ? ~(result >> 1) : (result >> 1);
-          };
-          while (index < encoded.length) {
-            lat += readValue();
-            lng += readValue();
-            points.push([lat / 1e5, lng / 1e5]);
-          }
-          return points;
-        };
+        const baseRows = (boundaryData.features || []).filter(feature => feature.l).map((feature, index) => ({
+          id: "boundary-" + (index + 1),
+          name: feature.n || ("Boundary " + (index + 1)),
+          feature_type: "line",
+          geometry: { type: "LineString", coordinates: decodePolyline(feature.l).map(point => [point[1], point[0]]) }
+        }));
+        const { data: savedRows, error: savedError } = await supabase.from("cbc_map_features")
+          .select("id,name,feature_type,geometry").order("id");
+        if (savedError) throw savedError;
+        boundaryRows = savedRows || [];
+        if (!boundaryRows.length) {
+          const { data: seededRows, error: seedError } = await supabase.from("cbc_map_features")
+            .upsert(baseRows.map(row => ({ ...row, updated_by: session.user.id })), { onConflict: "id" })
+            .select("id,name,feature_type,geometry");
+          if (seedError) throw seedError;
+          boundaryRows = seededRows || baseRows;
+          setBoundaryStatus("Original boundary lines loaded. You can now edit them or draw additional lines.");
+        } else {
+          setBoundaryStatus("Saved boundary lines loaded. Edit or add lines, then save your changes.");
+        }
+        renderBoundaryFeatures(boundaryRows);
         const boundaryBounds = [];
-        let drawnLines = 0, drawnMarkers = 0, skippedFeatures = 0;
+        boundaryFeatureGroup.eachLayer(layer => boundaryBounds.push(...layer.getLatLngs()));
+        let drawnMarkers = 0, skippedFeatures = 0;
         (boundaryData.features || []).forEach(feature => {
+          if (!Array.isArray(feature.p) || feature.p.length !== 2) return;
           try {
-            if (feature.l) {
-              const points = decodePolyline(feature.l);
-              if (points.length < 2 || points.some(point =>
-                !Number.isFinite(point[0]) || !Number.isFinite(point[1]) ||
-                point[0] < 42 || point[0] > 45 || point[1] < -82 || point[1] > -78
-              )) throw new Error("Invalid line coordinates");
-              boundaryBounds.push(...points);
-              const isCircle = feature.n === "12km Radius Circle";
-              L.polyline(points, {
-                color: isCircle ? "#b33b32" : "#315f91",
-                weight: isCircle ? 4 : 2.5,
-                opacity: isCircle ? 0.9 : 0.78,
-                dashArray: isCircle ? null : "7 5",
-                interactive: true
-              }).addTo(checklistMap).bindPopup(
-                "<strong>" + escapeHtml(isCircle ? "12 km Count Circle" : "Area boundary") + "</strong>" +
-                (feature.n && !isCircle ? "<br>" + escapeHtml(feature.n) : "")
-              );
-              drawnLines++;
-            } else if (Array.isArray(feature.p) && feature.p.length === 2) {
-              const point = [Number(feature.p[0]), Number(feature.p[1])];
-              if (!Number.isFinite(point[0]) || !Number.isFinite(point[1]) ||
-                  point[0] < 42 || point[0] > 45 || point[1] < -82 || point[1] > -78) {
-                throw new Error("Invalid reference-point coordinates");
-              }
-              boundaryBounds.push(point);
-              const isSubarea = feature.n === "1a";
-              L.circleMarker(point, {
-                radius: isSubarea ? 5 : 7,
-                color: isSubarea ? "#8b5a2b" : "#244d36",
-                weight: 2,
-                fillColor: isSubarea ? "#d9a45b" : "#f1e6c8",
-                fillOpacity: 0.95
-              }).addTo(checklistMap).bindTooltip(escapeHtml(feature.n), { permanent: true, direction: "top", offset: [0, -5] });
-              drawnMarkers++;
-            }
-          } catch (featureError) {
-            skippedFeatures++;
-            console.warn("CBC boundary feature skipped:", feature.n || "(unnamed)", featureError);
-          }
+            const point = [Number(feature.p[0]), Number(feature.p[1])];
+            if (!Number.isFinite(point[0]) || !Number.isFinite(point[1]) ||
+                point[0] < 42 || point[0] > 45 || point[1] < -82 || point[1] > -78) throw new Error("Invalid reference-point coordinates");
+            boundaryBounds.push(L.latLng(point[0], point[1]));
+            const isSubarea = feature.n === "1a";
+            L.circleMarker(point, {
+              radius: isSubarea ? 5 : 7, color: isSubarea ? "#8b5a2b" : "#244d36",
+              weight: 2, fillColor: isSubarea ? "#d9a45b" : "#f1e6c8", fillOpacity: 0.95
+            }).addTo(checklistMap).bindTooltip(escapeHtml(feature.n), { permanent: true, direction: "top", offset: [0, -5] });
+            drawnMarkers++;
+          } catch (featureError) { skippedFeatures++; console.warn("CBC reference marker skipped:", feature.n, featureError); }
         });
         if (boundaryBounds.length) checklistMap.fitBounds(L.latLngBounds(boundaryBounds), { padding: [24, 24], maxZoom: 12 });
-        if (mapSummary) mapSummary.textContent += " Boundary overlay: " + drawnLines + " lines and " + drawnMarkers + " reference markers displayed" +
-          (skippedFeatures ? "; " + skippedFeatures + " feature(s) skipped." : ".");
+        if (mapSummary) mapSummary.textContent += " Boundary overlay: " + boundaryRows.length + " editable lines and " + drawnMarkers + " reference markers displayed" +
+          (skippedFeatures ? "; " + skippedFeatures + " marker(s) skipped." : ".");
+        if (typeof L.Control.Draw === "undefined") {
+          setBoundaryStatus("Map editing tools could not be loaded. Refresh the page to try again.");
+        } else {
+          const drawControl = new L.Control.Draw({
+            position: "topleft",
+            draw: { polyline: { shapeOptions: { color: "#315f91", weight: 2.5, dashArray: "7 5" }, allowIntersection: false }, polygon: false, rectangle: false, circle: false, marker: false, circlemarker: false },
+            edit: { featureGroup: boundaryFeatureGroup, remove: true }
+          });
+          checklistMap.addControl(drawControl);
+          checklistMap.on(L.Draw.Event.CREATED, event => {
+            const layer = event.layer;
+            layer._cbcBoundaryId = "boundary-" + crypto.randomUUID();
+            layer._cbcBoundaryName = "New boundary";
+            layer.setStyle(boundaryStyle(layer._cbcBoundaryName));
+            layer.bindPopup("<strong>New boundary</strong>");
+            boundaryFeatureGroup.addLayer(layer);
+            markBoundaryChanged();
+          });
+          checklistMap.on(L.Draw.Event.EDITED, markBoundaryChanged);
+          checklistMap.on(L.Draw.Event.DELETED, markBoundaryChanged);
+        }
+        boundarySaveButton?.addEventListener("click", async () => {
+          if (!boundaryChanged || boundarySaving) return;
+          boundarySaving = true; refreshBoundaryButtons(); setBoundaryStatus("Saving boundary changes…");
+          try {
+            const currentRows = getCurrentBoundaryRows();
+            const currentIds = currentRows.map(row => row.id);
+            const removedIds = boundaryRows.map(row => row.id).filter(id => !currentIds.includes(id));
+            if (currentRows.length) {
+              const { error } = await supabase.from("cbc_map_features").upsert(
+                currentRows.map(row => ({ ...row, updated_by: session.user.id, updated_at: new Date().toISOString() })),
+                { onConflict: "id" }
+              );
+              if (error) throw error;
+            }
+            if (removedIds.length) {
+              const { error } = await supabase.from("cbc_map_features").delete().in("id", removedIds);
+              if (error) throw error;
+            }
+            boundaryRows = currentRows;
+            boundaryChanged = false;
+            setBoundaryStatus("Boundary changes saved.");
+          } catch (saveError) {
+            setBoundaryStatus("Could not save boundaries: " + (saveError.message || String(saveError)));
+          } finally { boundarySaving = false; refreshBoundaryButtons(); }
+        });
+        boundaryCancelButton?.addEventListener("click", () => {
+          if (!boundaryChanged || boundarySaving) return;
+          if (!confirm("Discard all unsaved boundary edits?")) return;
+          renderBoundaryFeatures(boundaryRows);
+          boundaryChanged = false;
+          setBoundaryStatus("Unsaved edits discarded.");
+          refreshBoundaryButtons();
+        });
+        refreshBoundaryButtons();
       } catch (boundaryError) {
         console.error("CBC boundary overlay:", boundaryError);
+        setBoundaryStatus("Boundary map unavailable: " + (boundaryError.message || "unknown error"));
         if (mapSummary) mapSummary.textContent += " Boundary overlay unavailable: " + (boundaryError.message || "unknown error");
       }
       const subareaOrder = new Map(activeSubareas.map((item, index) => [item.id, index]));
