@@ -2072,37 +2072,53 @@ async function setupCompilerPortal() {
           return points;
         };
         const boundaryBounds = [];
+        let drawnLines = 0, drawnMarkers = 0, skippedFeatures = 0;
         (boundaryData.features || []).forEach(feature => {
-          if (feature.l) {
-            const points = decodePolyline(feature.l);
-            if (points.length < 2) return;
-            boundaryBounds.push(...points);
-            const isCircle = feature.n === "12km Radius Circle";
-            L.polyline(points, {
-              color: isCircle ? "#b33b32" : "#315f91",
-              weight: isCircle ? 4 : 2.5,
-              opacity: isCircle ? 0.9 : 0.78,
-              dashArray: isCircle ? null : "7 5",
-              interactive: true
-            }).addTo(checklistMap).bindPopup(
-              "<strong>" + escapeHtml(isCircle ? "12 km Count Circle" : "Area boundary") + "</strong>" +
-              (feature.n && !isCircle ? "<br>" + escapeHtml(feature.n) : "")
-            );
-          } else if (Array.isArray(feature.p) && feature.p.length === 2) {
-            const point = [Number(feature.p[0]), Number(feature.p[1])];
-            boundaryBounds.push(point);
-            const isSubarea = feature.n === "1a";
-            L.circleMarker(point, {
-              radius: isSubarea ? 5 : 7,
-              color: isSubarea ? "#8b5a2b" : "#244d36",
-              weight: 2,
-              fillColor: isSubarea ? "#d9a45b" : "#f1e6c8",
-              fillOpacity: 0.95
-            }).addTo(checklistMap).bindTooltip(escapeHtml(feature.n), { permanent: true, direction: "top", offset: [0, -5] });
+          try {
+            if (feature.l) {
+              const points = decodePolyline(feature.l);
+              if (points.length < 2 || points.some(point =>
+                !Number.isFinite(point[0]) || !Number.isFinite(point[1]) ||
+                point[0] < 42 || point[0] > 45 || point[1] < -82 || point[1] > -78
+              )) throw new Error("Invalid line coordinates");
+              boundaryBounds.push(...points);
+              const isCircle = feature.n === "12km Radius Circle";
+              L.polyline(points, {
+                color: isCircle ? "#b33b32" : "#315f91",
+                weight: isCircle ? 4 : 2.5,
+                opacity: isCircle ? 0.9 : 0.78,
+                dashArray: isCircle ? null : "7 5",
+                interactive: true
+              }).addTo(checklistMap).bindPopup(
+                "<strong>" + escapeHtml(isCircle ? "12 km Count Circle" : "Area boundary") + "</strong>" +
+                (feature.n && !isCircle ? "<br>" + escapeHtml(feature.n) : "")
+              );
+              drawnLines++;
+            } else if (Array.isArray(feature.p) && feature.p.length === 2) {
+              const point = [Number(feature.p[0]), Number(feature.p[1])];
+              if (!Number.isFinite(point[0]) || !Number.isFinite(point[1]) ||
+                  point[0] < 42 || point[0] > 45 || point[1] < -82 || point[1] > -78) {
+                throw new Error("Invalid reference-point coordinates");
+              }
+              boundaryBounds.push(point);
+              const isSubarea = feature.n === "1a";
+              L.circleMarker(point, {
+                radius: isSubarea ? 5 : 7,
+                color: isSubarea ? "#8b5a2b" : "#244d36",
+                weight: 2,
+                fillColor: isSubarea ? "#d9a45b" : "#f1e6c8",
+                fillOpacity: 0.95
+              }).addTo(checklistMap).bindTooltip(escapeHtml(feature.n), { permanent: true, direction: "top", offset: [0, -5] });
+              drawnMarkers++;
+            }
+          } catch (featureError) {
+            skippedFeatures++;
+            console.warn("CBC boundary feature skipped:", feature.n || "(unnamed)", featureError);
           }
         });
         if (boundaryBounds.length) checklistMap.fitBounds(L.latLngBounds(boundaryBounds), { padding: [24, 24], maxZoom: 12 });
-        if (mapSummary) mapSummary.textContent += " Count-circle outline, area reference boundaries and area markers are displayed.";
+        if (mapSummary) mapSummary.textContent += " Boundary overlay: " + drawnLines + " lines and " + drawnMarkers + " reference markers displayed" +
+          (skippedFeatures ? "; " + skippedFeatures + " feature(s) skipped." : ".");
       } catch (boundaryError) {
         console.error("CBC boundary overlay:", boundaryError);
         if (mapSummary) mapSummary.textContent += " Boundary overlay unavailable: " + (boundaryError.message || "unknown error");
