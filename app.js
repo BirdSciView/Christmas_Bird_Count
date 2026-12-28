@@ -2092,6 +2092,10 @@ async function setupCompilerPortal() {
         : { color: "#315f91", weight: 2.5, opacity: 0.85, dashArray: "7 5" };
       const bindBoundaryPopup = layer => {
         const displayName = layer._cbcBoundaryName === "12km Radius Circle" ? "12 km Count Circle" : layer._cbcBoundaryName;
+        layer.unbindTooltip();
+        layer.bindTooltip(escapeHtml(displayName), {
+          permanent: true, direction: "center", className: "cbc-boundary-label", opacity: 0.96
+        });
         layer.bindPopup("<strong>" + escapeHtml(displayName) + "</strong><br><button type=\"button\" class=\"button secondary compiler-rename-boundary\">Rename boundary</button>");
         layer.off("popupopen");
         layer.on("popupopen", event => {
