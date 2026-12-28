@@ -2100,7 +2100,8 @@ async function setupCompilerPortal() {
         layer.unbindTooltip();
         if (layer._cbcBoundaryFeatureType === "marker") {
           layer.setIcon(markerIcon(layer._cbcBoundaryName));
-          layer.bindTooltip(escapeHtml(displayName), { permanent: boundaryLabelsVisible, direction: "top", offset: [0, -8] });
+          layer._cbcIsAreaLabel = /^Area\s+\d+/i.test(layer._cbcBoundaryName || "");
+          layer.bindTooltip(escapeHtml(displayName), { permanent: layer._cbcIsAreaLabel ? areaLabelsVisible : true, direction: "top", offset: [0, -8] });
         } else {
           layer.bindTooltip(escapeHtml(displayName), { permanent: boundaryLabelsVisible, direction: "center", className: "cbc-boundary-label", opacity: 0.96 });
         }
@@ -2188,19 +2189,35 @@ async function setupCompilerPortal() {
           feature_type: "line",
           geometry: { type: "LineString", coordinates: decodePolyline(feature.l).map(point => [point[1], point[0]]) }
         }));
+        const baseMarkerRows = (boundaryData.features || []).filter(feature => Array.isArray(feature.p) && feature.p.length === 2).map((feature, index) => ({
+          id: "marker-reference-" + (index + 1),
+          name: feature.n || ("Reference marker " + (index + 1)),
+          feature_type: "marker",
+          geometry: { type: "Point", coordinates: [Number(feature.p[1]), Number(feature.p[0])] }
+        }));
         const { data: savedRows, error: savedError } = await supabase.from("cbc_map_features")
           .select("id,name,feature_type,geometry").order("id");
         if (savedError) throw savedError;
         boundaryRows = savedRows || [];
         if (!boundaryRows.length) {
+          const initialRows = [...baseRows, ...baseMarkerRows];
           const { data: seededRows, error: seedError } = await supabase.from("cbc_map_features")
-            .upsert(baseRows.map(row => ({ ...row, updated_by: session.user.id })), { onConflict: "id" })
+            .upsert(initialRows.map(row => ({ ...row, updated_by: session.user.id })), { onConflict: "id" })
             .select("id,name,feature_type,geometry");
           if (seedError) throw seedError;
-          boundaryRows = seededRows || baseRows;
-          setBoundaryStatus("Original boundary lines loaded. You can now edit them or draw additional lines.");
+          boundaryRows = seededRows || initialRows;
+          setBoundaryStatus("Original boundaries and area markers loaded. You can now edit them or draw additional features.");
         } else {
-          setBoundaryStatus("Saved boundary lines loaded. Edit or add lines, then save your changes.");
+          const existingIds = new Set(boundaryRows.map(row => row.id));
+          const missingMarkers = baseMarkerRows.filter(row => !existingIds.has(row.id));
+          if (missingMarkers.length) {
+            const { data: addedMarkers, error: markerSeedError } = await supabase.from("cbc_map_features")
+              .upsert(missingMarkers.map(row => ({ ...row, updated_by: session.user.id })), { onConflict: "id" })
+              .select("id,name,feature_type,geometry");
+            if (markerSeedError) throw markerSeedError;
+            boundaryRows = [...boundaryRows, ...(addedMarkers || missingMarkers)];
+          }
+          setBoundaryStatus("Saved boundaries and editable area markers loaded. Edit, add, or remove features, then save your changes.");
         }
         renderBoundaryFeatures(boundaryRows);
         const boundaryBounds = [];
@@ -2208,40 +2225,17 @@ async function setupCompilerPortal() {
           if (layer._cbcBoundaryFeatureType === "marker") boundaryBounds.push(layer.getLatLng());
           else boundaryBounds.push(...layer.getLatLngs());
         });
-        let drawnMarkers = 0, skippedFeatures = 0;
-        (boundaryData.features || []).forEach(feature => {
-          if (!Array.isArray(feature.p) || feature.p.length !== 2) return;
-          try {
-            const point = [Number(feature.p[0]), Number(feature.p[1])];
-            if (!Number.isFinite(point[0]) || !Number.isFinite(point[1]) ||
-                point[0] < 42 || point[0] > 45 || point[1] < -82 || point[1] > -78) throw new Error("Invalid reference-point coordinates");
-            boundaryBounds.push(L.latLng(point[0], point[1]));
-            const isSubarea = feature.n === "1a";
-            const referenceMarker = L.circleMarker(point, {
-              radius: isSubarea ? 5 : 7, color: isSubarea ? "#8b5a2b" : "#244d36",
-              weight: 2, fillColor: isSubarea ? "#d9a45b" : "#f1e6c8", fillOpacity: 0.95
-            }).addTo(checklistMap);
-            if (/^Area\\s+\\d+/i.test(feature.n || "")) {
-              areaLabelMarkers.push({ marker: referenceMarker, name: feature.n });
-              if (areaLabelsVisible) referenceMarker.bindTooltip(escapeHtml(feature.n), { permanent: true, direction: "top", offset: [0, -5] });
-            } else {
-              referenceMarker.bindTooltip(escapeHtml(feature.n), { permanent: true, direction: "top", offset: [0, -5] });
-            }
-            drawnMarkers++;
-          } catch (featureError) { skippedFeatures++; console.warn("CBC reference marker skipped:", feature.n, featureError); }
-        });
+        const drawnMarkers = boundaryRows.filter(row => row.feature_type === "marker").length;
         areaLabelsButton?.addEventListener("click", () => {
           areaLabelsVisible = !areaLabelsVisible;
-          areaLabelMarkers.forEach(({ marker, name }) => {
-            if (areaLabelsVisible) marker.bindTooltip(escapeHtml(name), { permanent: true, direction: "top", offset: [0, -5] });
-            else marker.unbindTooltip();
+          boundaryFeatureGroup.eachLayer(layer => {
+            if (layer._cbcBoundaryFeatureType === "marker" && /^Area\s+\d+/i.test(layer._cbcBoundaryName || "")) bindBoundaryPopup(layer);
           });
           areaLabelsButton.textContent = areaLabelsVisible ? "Hide area labels" : "Show area labels";
           areaLabelsButton.setAttribute("aria-pressed", String(areaLabelsVisible));
         });
         if (boundaryBounds.length) checklistMap.fitBounds(L.latLngBounds(boundaryBounds), { padding: [24, 24], maxZoom: 12 });
-        if (mapSummary) mapSummary.textContent += " Boundary overlay: " + boundaryRows.length + " editable lines and " + drawnMarkers + " reference markers displayed" +
-          (skippedFeatures ? "; " + skippedFeatures + " marker(s) skipped." : ".");
+        if (mapSummary) mapSummary.textContent += " Boundary overlay: " + boundaryRows.filter(row => row.feature_type === "line").length + " editable lines and " + drawnMarkers + " editable area/subarea markers displayed.";
         if (typeof L.Control.Draw === "undefined") {
           setBoundaryStatus("Map editing tools could not be loaded. Refresh the page to try again.");
         } else {
