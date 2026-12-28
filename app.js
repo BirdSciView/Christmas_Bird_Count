@@ -1915,7 +1915,7 @@ async function setupCompilerPortal() {
       <article class="card span-12">
         <div class="section-title"><div><h2>Checklist locations</h2><span class="helper">Pins are coloured by count area and subarea.</span></div></div>
         <p class="helper" id="compiler-map-summary">Loading checklist locations…</p>
-        <div class="actions compiler-boundary-actions"><button class="button secondary small" id="compiler-boundary-save" type="button" disabled>Save boundary changes</button><button class="button secondary small" id="compiler-boundary-cancel" type="button" disabled>Discard unsaved edits</button><button class="button secondary small" id="compiler-boundary-labels" type="button" aria-pressed="true">Hide boundary labels</button><button class="button secondary small" id="compiler-area-labels" type="button" aria-pressed="true">Hide area/subarea labels</button><span class="helper" id="compiler-boundary-status" role="status" aria-live="polite">Loading editable boundaries…</span></div>
+        <div class="actions compiler-boundary-actions"><button class="button secondary small" id="compiler-boundary-save" type="button" disabled>Save boundary changes</button><button class="button secondary small" id="compiler-boundary-cancel" type="button" disabled>Discard unsaved edits</button><button class="button secondary small" id="compiler-boundary-labels" type="button" aria-pressed="false">Show boundary labels</button><button class="button secondary small" id="compiler-area-labels" type="button" aria-pressed="true">Hide area/subarea labels</button><span class="helper" id="compiler-boundary-status" role="status" aria-live="polite">Loading editable boundaries…</span></div>
         <p class="helper">Use the map’s draw tool to add a boundary line, the edit tool to move its vertices, or the delete tool to remove a line. The green and brown reference markers are not editable.</p>
         <div id="compiler-checklist-map" class="compiler-checklist-map" role="region" aria-label="Map of checklist locations"></div>
         <div id="compiler-map-legend" class="compiler-map-legend"></div>
@@ -2055,7 +2055,7 @@ async function setupCompilerPortal() {
       const boundaryCancelButton = document.getElementById("compiler-boundary-cancel");
       const boundaryLabelsButton = document.getElementById("compiler-boundary-labels");
       const areaLabelsButton = document.getElementById("compiler-area-labels");
-      let boundaryLabelsVisible = true;
+      let boundaryLabelsVisible = false;
       let areaLabelsVisible = true;
       const areaLabelMarkers = [];
       let boundaryRows = [];
