@@ -2104,7 +2104,7 @@ async function setupCompilerPortal() {
         } else {
           layer.bindTooltip(escapeHtml(displayName), { permanent: boundaryLabelsVisible, direction: "center", className: "cbc-boundary-label", opacity: 0.96 });
         }
-        layer.bindPopup("<strong>" + escapeHtml(displayName) + "</strong><br><button type=\\"button\\" class=\\"button secondary compiler-rename-boundary\\">Rename " + (layer._cbcBoundaryFeatureType === "marker" ? "marker" : "boundary") + "</button>");
+        layer.bindPopup("<strong>" + escapeHtml(displayName) + "</strong><br><button type=\"button\" class=\"button secondary compiler-rename-boundary\">Rename " + (layer._cbcBoundaryFeatureType === "marker" ? "marker" : "boundary") + "</button>");
         layer.off("popupopen");
         layer.on("popupopen", event => {
           const renameButton = event.popup.getElement()?.querySelector(".compiler-rename-boundary");
