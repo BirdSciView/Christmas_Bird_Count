@@ -2098,24 +2098,24 @@ async function setupCompilerPortal() {
       const bindBoundaryPopup = layer => {
         const displayName = layer._cbcBoundaryName === "12km Radius Circle" ? "12 km Count Circle" : layer._cbcBoundaryName;
         layer.unbindTooltip();
-        layer.bindTooltip(escapeHtml(displayName), {
-          permanent: boundaryLabelsVisible, direction: "center", className: "cbc-boundary-label", opacity: 0.96
-        });
-        layer.bindPopup("<strong>" + escapeHtml(displayName) + "</strong><br><button type=\"button\" class=\"button secondary compiler-rename-boundary\">Rename boundary</button>");
+        if (layer._cbcBoundaryFeatureType === "marker") {
+          layer.setIcon(markerIcon(layer._cbcBoundaryName));
+          layer.bindTooltip(escapeHtml(displayName), { permanent: boundaryLabelsVisible, direction: "top", offset: [0, -8] });
+        } else {
+          layer.bindTooltip(escapeHtml(displayName), { permanent: boundaryLabelsVisible, direction: "center", className: "cbc-boundary-label", opacity: 0.96 });
+        }
+        layer.bindPopup("<strong>" + escapeHtml(displayName) + "</strong><br><button type=\\"button\\" class=\\"button secondary compiler-rename-boundary\\">Rename " + (layer._cbcBoundaryFeatureType === "marker" ? "marker" : "boundary") + "</button>");
         layer.off("popupopen");
         layer.on("popupopen", event => {
           const renameButton = event.popup.getElement()?.querySelector(".compiler-rename-boundary");
           renameButton?.addEventListener("click", () => {
             const currentName = layer._cbcBoundaryName || "Boundary";
-            const nextName = window.prompt("Enter a name for this boundary:", currentName);
+            const nextName = window.prompt("Enter a name for this " + (layer._cbcBoundaryFeatureType === "marker" ? "marker" : "boundary") + ":", currentName);
             if (nextName === null) return;
             const cleanName = nextName.trim();
-            if (!cleanName) {
-              window.alert("Please enter a boundary name.");
-              return;
-            }
+            if (!cleanName) { window.alert("Please enter a name."); return; }
             layer._cbcBoundaryName = cleanName;
-            layer.setStyle(boundaryStyle(cleanName));
+            if (layer._cbcBoundaryFeatureType === "line") layer.setStyle(boundaryStyle(cleanName));
             bindBoundaryPopup(layer);
             layer.openPopup();
             markBoundaryChanged();
@@ -2128,20 +2128,33 @@ async function setupCompilerPortal() {
         boundaryLabelsButton.textContent = boundaryLabelsVisible ? "Hide boundary labels" : "Show boundary labels";
         boundaryLabelsButton.setAttribute("aria-pressed", String(boundaryLabelsVisible));
       });
+      const markerIcon = name => L.divIcon({
+        className: "cbc-editable-reference-icon",
+        html: '<span class="' + (/^[0-9]+[a-z]$/i.test(name || "") ? "subarea" : "area") + '"></span>',
+        iconSize: [18, 18], iconAnchor: [9, 9]
+      });
       const addBoundaryLayer = (id, name, points) => {
         if (!validBoundaryPoints(points)) throw new Error("Invalid line coordinates for " + name);
         const layer = L.polyline(points, boundaryStyle(name)).addTo(boundaryFeatureGroup);
-        layer._cbcBoundaryId = id;
-        layer._cbcBoundaryName = name;
+        layer._cbcBoundaryId = id; layer._cbcBoundaryName = name; layer._cbcBoundaryFeatureType = "line";
+        bindBoundaryPopup(layer);
+        return layer;
+      };
+      const addEditableMarker = (id, name, point) => {
+        if (!validBoundaryPoints([point, point])) throw new Error("Invalid marker coordinates for " + name);
+        const layer = L.marker(point, { icon: markerIcon(name) }).addTo(boundaryFeatureGroup);
+        layer._cbcBoundaryId = id; layer._cbcBoundaryName = name; layer._cbcBoundaryFeatureType = "marker";
         bindBoundaryPopup(layer);
         return layer;
       };
       const renderBoundaryFeatures = rows => {
         boundaryFeatureGroup.clearLayers();
         rows.forEach(row => {
-          const coordinates = row.geometry?.type === "LineString" ? row.geometry.coordinates : [];
-          const points = coordinates.map(point => [Number(point[1]), Number(point[0])]);
-          addBoundaryLayer(row.id, row.name, points);
+          if (row.feature_type === "marker" && row.geometry?.type === "Point") {
+            addEditableMarker(row.id, row.name, [Number(row.geometry.coordinates[1]), Number(row.geometry.coordinates[0])]);
+          } else if (row.geometry?.type === "LineString") {
+            addBoundaryLayer(row.id, row.name, row.geometry.coordinates.map(point => [Number(point[1]), Number(point[0])]));
+          }
         });
       };
       const refreshBoundaryButtons = () => {
@@ -2151,14 +2164,17 @@ async function setupCompilerPortal() {
       const getCurrentBoundaryRows = () => {
         const rows = [];
         boundaryFeatureGroup.eachLayer(layer => {
-          const points = layer.getLatLngs().map(point => [point.lat, point.lng]);
-          if (!validBoundaryPoints(points)) throw new Error("A boundary line has invalid or out-of-circle coordinates.");
-          rows.push({
-            id: layer._cbcBoundaryId || ("boundary-" + crypto.randomUUID()),
-            name: layer._cbcBoundaryName || "New boundary",
-            feature_type: "line",
-            geometry: { type: "LineString", coordinates: points.map(point => [point[1], point[0]]) }
-          });
+          const id = layer._cbcBoundaryId || ("boundary-" + crypto.randomUUID());
+          const name = layer._cbcBoundaryName || "New boundary";
+          if (layer._cbcBoundaryFeatureType === "marker") {
+            const point = layer.getLatLng();
+            if (!validBoundaryPoints([[point.lat, point.lng], [point.lat, point.lng]])) throw new Error("A marker has invalid coordinates.");
+            rows.push({ id, name, feature_type: "marker", geometry: { type: "Point", coordinates: [point.lng, point.lat] } });
+          } else {
+            const points = layer.getLatLngs().map(point => [point.lat, point.lng]);
+            if (!validBoundaryPoints(points)) throw new Error("A boundary line has invalid or out-of-circle coordinates.");
+            rows.push({ id, name, feature_type: "line", geometry: { type: "LineString", coordinates: points.map(point => [point[1], point[0]]) } });
+          }
         });
         return rows;
       };
@@ -2188,7 +2204,10 @@ async function setupCompilerPortal() {
         }
         renderBoundaryFeatures(boundaryRows);
         const boundaryBounds = [];
-        boundaryFeatureGroup.eachLayer(layer => boundaryBounds.push(...layer.getLatLngs()));
+        boundaryFeatureGroup.eachLayer(layer => {
+          if (layer._cbcBoundaryFeatureType === "marker") boundaryBounds.push(layer.getLatLng());
+          else boundaryBounds.push(...layer.getLatLngs());
+        });
         let drawnMarkers = 0, skippedFeatures = 0;
         (boundaryData.features || []).forEach(feature => {
           if (!Array.isArray(feature.p) || feature.p.length !== 2) return;
@@ -2228,15 +2247,18 @@ async function setupCompilerPortal() {
         } else {
           const drawControl = new L.Control.Draw({
             position: "topleft",
-            draw: { polyline: { shapeOptions: { color: "#315f91", weight: 2.5, dashArray: "7 5" }, allowIntersection: false }, polygon: false, rectangle: false, circle: false, marker: false, circlemarker: false },
+            draw: { polyline: { shapeOptions: { color: "#315f91", weight: 2.5, dashArray: "7 5" }, allowIntersection: false }, marker: { icon: markerIcon("New subarea") }, polygon: false, rectangle: false, circle: false, circlemarker: false },
             edit: { featureGroup: boundaryFeatureGroup, remove: true }
           });
           checklistMap.addControl(drawControl);
           checklistMap.on(L.Draw.Event.CREATED, event => {
             const layer = event.layer;
-            layer._cbcBoundaryId = "boundary-" + crypto.randomUUID();
-            layer._cbcBoundaryName = "New boundary";
-            layer.setStyle(boundaryStyle(layer._cbcBoundaryName));
+            const isMarker = event.layerType === "marker";
+            layer._cbcBoundaryId = (isMarker ? "marker-" : "boundary-") + crypto.randomUUID();
+            const enteredName = isMarker ? window.prompt("Name this area/subarea marker (for example 1b):", "New subarea") : "New boundary";
+            layer._cbcBoundaryName = (enteredName || (isMarker ? "New subarea" : "New boundary")).trim();
+            layer._cbcBoundaryFeatureType = isMarker ? "marker" : "line";
+            if (!isMarker) layer.setStyle(boundaryStyle(layer._cbcBoundaryName));
             bindBoundaryPopup(layer);
             boundaryFeatureGroup.addLayer(layer);
             markBoundaryChanged();
