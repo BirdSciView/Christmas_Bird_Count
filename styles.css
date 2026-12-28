@@ -71,3 +71,8 @@
 .cbc-editable-reference-icon{background:transparent;border:0}
 .cbc-editable-reference-icon span{display:block;width:14px;height:14px;border:2px solid #244d36;border-radius:50%;background:#f1e6c8;box-sizing:border-box}
 .cbc-editable-reference-icon span.subarea{width:11px;height:11px;border-color:#8b5a2b;background:#d9a45b;margin:1.5px}
+
+
+/* Public read-only area map */
+.public-area-map{width:100%;height:560px;min-height:380px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#eef1e8;z-index:0}
+@media(max-width:600px){.public-area-map{height:460px;min-height:340px}}
